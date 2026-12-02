@@ -150,6 +150,22 @@ public final class CalendarParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testInvalidDate() {
+    // Structurally valid (8 digits / T+6 digits) but semantically out of range: month 13 and
+    // Feb 31 must be rejected, not silently rolled over into a different, valid-looking date.
+    // Such a VEVENT is not a calendar result and falls back to plain text.
+    Result badDateTime = new Result("BEGIN:VEVENT\r\n" +
+        "DTSTART:20081331T123456Z\r\n" +
+        "END:VEVENT", null, null, BarcodeFormat.QR_CODE);
+    assertSame(ParsedResultType.TEXT, ResultParser.parseResult(badDateTime).getType());
+
+    Result badAllDay = new Result("BEGIN:VEVENT\r\n" +
+        "DTSTART;VALUE=DATE:20080231\r\n" +
+        "END:VEVENT", null, null, BarcodeFormat.QR_CODE);
+    assertSame(ParsedResultType.TEXT, ResultParser.parseResult(badAllDay).getType());
+  }
+
+  @Test
   public void testOrganizer() {
     doTest(
         "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n" +
