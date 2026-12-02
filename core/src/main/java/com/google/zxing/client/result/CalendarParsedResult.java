@@ -207,6 +207,9 @@ public final class CalendarParsedResult extends ParsedResult {
       // needs to be midnight of that day in GMT. See:
       // http://code.google.com/p/android/issues/detail?id=8330
       format.setTimeZone(TimeZone.getTimeZone("GMT"));
+      // Reject out-of-range fields (for example month 13 or day 32) instead of silently rolling
+      // them over into a different, valid-looking date.
+      format.setLenient(false);
       return format.parse(when).getTime();
     }
     // The when string can be local time, or UTC if it ends with a Z
@@ -253,6 +256,9 @@ public final class CalendarParsedResult extends ParsedResult {
 
   private static long parseDateTimeString(String dateTimeString) throws ParseException {
     DateFormat format = new SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.ENGLISH);
+    // Reject out-of-range fields (for example month 13, day 32 or hour 24) instead of silently
+    // rolling them over into a different, valid-looking date-time.
+    format.setLenient(false);
     return format.parse(dateTimeString).getTime();
   }
 
