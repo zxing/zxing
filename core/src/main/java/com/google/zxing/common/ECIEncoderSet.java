@@ -96,7 +96,7 @@ public final class ECIEncoderSet {
       boolean canEncode = false;
       for (CharsetEncoder encoder : neededEncoders) {
         char c = stringToEncode.charAt(i);
-        if (c == fnc1 || encoder.canEncode(c)) {
+        if (c == fnc1 || canEncode(encoder, c)) {
           canEncode = true;
           break;
         }
@@ -105,7 +105,7 @@ public final class ECIEncoderSet {
       if (!canEncode) {
         //for the character at position i we don't yet have an encoder in the list
         for (CharsetEncoder encoder : ENCODERS) {
-          if (encoder.canEncode(stringToEncode.charAt(i))) {
+          if (canEncode(encoder, stringToEncode.charAt(i))) {
             //Good, we found an encoder that can encode the character. We add him to the list and continue scanning
             //the input
             neededEncoders.add(encoder);
@@ -180,8 +180,24 @@ public final class ECIEncoderSet {
 
   public boolean canEncode(char c, int encoderIndex) {
     assert encoderIndex < length();
-    CharsetEncoder encoder = encoders[encoderIndex];
-    return encoder.canEncode("" + c);
+    return canEncode(encoders[encoderIndex], c);
+  }
+
+  /**
+   * Returns true if the encoder can encode the character and the encoded bytes decode back to the same character.
+   * Some charsets map a few characters one way only. For example Shift_JIS encodes U+00A5 YEN SIGN as 0x5C, which
+   * decodes as a backslash, and U+203E OVERLINE as 0x7E, which decodes as a tilde.
+   */
+  private static boolean canEncode(CharsetEncoder encoder, char c) {
+    if (!encoder.canEncode(c)) {
+      return false;
+    }
+    if (c < 0x80) {
+      return true;
+    }
+    String s = String.valueOf(c);
+    Charset charset = encoder.charset();
+    return s.equals(new String(s.getBytes(charset), charset));
   }
 
   public byte[] encode(char c, int encoderIndex) {
