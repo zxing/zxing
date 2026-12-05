@@ -160,7 +160,7 @@ public final class AddressBookResultHandler extends ResultHandler {
     return -1L;
   }
 
-  // Overriden so we can hyphenate phone numbers, format birthdays, and bold the name.
+  // Overridden so we can hyphenate phone numbers, format birthdays, and bold the name.
   @Override
   public CharSequence getDisplayContents() {
     AddressBookParsedResult result = (AddressBookParsedResult) getResult();

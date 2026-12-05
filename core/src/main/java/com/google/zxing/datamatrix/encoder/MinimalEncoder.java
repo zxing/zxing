@@ -29,7 +29,7 @@ import com.google.zxing.common.MinimalECIInput;
  * Algorithm:
  *
  * Uses Dijkstra to produce mathematically minimal encodings that are in some cases smaller than the results produced
- * by the algorithm described in annex S in the specification ISO/IEC 16022:200(E). The biggest improvment of this
+ * by the algorithm described in annex S in the specification ISO/IEC 16022:200(E). The biggest improvement of this
  * algorithm over that one is the case when the algorithm enters the most inefficient mode, the B256 mode. The
  * algorithm from the specification algorithm will exit this mode only if it encounters digits so that arbitrarily
  * inefficient results can be produced if the postfix contains no digits.
@@ -37,7 +37,7 @@ import com.google.zxing.common.MinimalECIInput;
  * Multi ECI support and ECI switching:
  *
  * For multi language content the algorithm selects the most compact representation using ECI modes. Note that unlike
- * the compaction algorithm used for QR-Codes, this implementation operates in two stages and therfore is not
+ * the compaction algorithm used for QR-Codes, this implementation operates in two stages and therefore is not
  * mathematically optimal. In the first stage, the input string is encoded minimally as a stream of ECI character set
  * selectors and bytes encoded in the selected encoding. In this stage the algorithm might for example decide to
  * encode ocurrences of the characters "\u0150\u015C" (O-double-acute, S-circumflex) in UTF-8 by a single ECI or
