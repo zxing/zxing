@@ -192,11 +192,12 @@ public final class ECIEncoderSet {
     if (!encoder.canEncode(c)) {
       return false;
     }
-    if (c < 0x80) {
+    Charset charset = encoder.charset();
+    if (!charset.equals(StringUtils.SHIFT_JIS_CHARSET) ||
+        (c != '\\' && c != '~' && c != '\u00a5' && c != '\u203e')) {
       return true;
     }
     String s = String.valueOf(c);
-    Charset charset = encoder.charset();
     return s.equals(new String(s.getBytes(charset), charset));
   }
 
