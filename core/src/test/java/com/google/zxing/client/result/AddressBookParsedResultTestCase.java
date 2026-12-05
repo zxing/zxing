@@ -38,6 +38,14 @@ public final class AddressBookParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testAddressBookDocomoFieldPrefixInsideValue() {
+    doTest("MECARD:NOTE:Door PIN:1234;N:Sean Owen;;", null, new String[] {"Sean Owen"},
+        null, null, null, null, null, null, null, null, "Door PIN:1234");
+    doTest("MECARD:N:Sean Owen;NOTE:Desk\\;TEL:555;TEL:+12125551212;;", null, new String[] {"Sean Owen"},
+        null, null, null, new String[] {"+12125551212"}, null, null, null, null, "Desk;TEL:555");
+  }
+
+  @Test
   public void testAddressBookAU() {
     doTest("MEMORY:foo\r\nNAME1:Sean\r\nTEL1:+12125551212\r\n",
         null, new String[] {"Sean"}, null, null, null, new String[] {"+12125551212"}, null, null, null, null, "foo");
