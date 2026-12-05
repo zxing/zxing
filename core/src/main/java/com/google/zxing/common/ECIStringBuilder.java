@@ -66,7 +66,7 @@ public final class ECIStringBuilder {
   }
 
   /**
-   * Append the string repesentation of {@code value} (short for {@code append(String.valueOf(value))})
+   * Append the string representation of {@code value} (short for {@code append(String.valueOf(value))})
    *
    * @param value int to append as a string
    */
