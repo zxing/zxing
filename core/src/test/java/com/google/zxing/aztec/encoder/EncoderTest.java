@@ -49,6 +49,7 @@ public final class EncoderTest extends Assert {
   private static final Charset SHIFT_JIS = Charset.forName("Shift_JIS");
   private static final Charset ISO_8859_15 = Charset.forName("ISO-8859-15");
   private static final Charset WINDOWS_1252 = Charset.forName("Windows-1252");
+  private static final Charset CP437 = Charset.forName("Cp437");
 
   private static final Pattern DOTX = Pattern.compile("[^.X]");
   private static final Pattern SPACES = Pattern.compile("\\s+");
@@ -143,6 +144,8 @@ public final class EncoderTest extends Assert {
     testWriter("\u20AC 1 sample data.", UTF_8, 300, true, 4);
     testWriter("\u20AC 1 sample data.", UTF_8, 500, false, 5);
     testWriter("The capital of Japan is named \u6771\u4EAC.", SHIFT_JIS, 25, true, 3);
+    // ISO-8859-1 can't encode box drawing characters; Cp437 can. Its canonical Java name is IBM437
+    testWriter("\u2554\u2550\u2557 1 sample data.", CP437, 25, true, 2);
     // Test AztecWriter defaults
     String data = "In ut magna vel mauris malesuada";
     AztecWriter writer = new AztecWriter();

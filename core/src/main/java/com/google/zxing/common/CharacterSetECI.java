@@ -32,7 +32,7 @@ import java.util.Map;
 public enum CharacterSetECI {
 
   // Enum name is a Java encoding valid for java.lang and java.io
-  Cp437(new int[]{0,2}),
+  Cp437(new int[]{2,0}, "IBM437"),
   ISO8859_1(new int[]{1,3}, StandardCharsets.ISO_8859_1, "ISO-8859-1"),
   ISO8859_2(4, "ISO-8859-2"),
   ISO8859_3(5, "ISO-8859-3"),

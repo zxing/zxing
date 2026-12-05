@@ -22,6 +22,7 @@ import org.junit.Test;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnsupportedCharsetException;
 
 /**
  * Tests {@link CharacterSetECI}.
@@ -66,6 +67,23 @@ public final class CharacterSetECITestCase extends Assert {
     // The canonical Java name of ISO-8859-11 is x-iso-8859-11
     if (Charset.isSupported("ISO-8859-11")) {
       assertSame(CharacterSetECI.ISO8859_11, CharacterSetECI.getCharacterSetECI(Charset.forName("ISO-8859-11")));
+    }
+  }
+
+  @Test
+  public void testEveryCharsetMapsBack() {
+    // Every constant must be found again from the Charset it reports, and from that Charset's
+    // canonical name, or encoders cannot emit an ECI for a charset they just chose.
+    for (CharacterSetECI eci : CharacterSetECI.values()) {
+      Charset charset;
+      try {
+        charset = eci.getCharset();
+      } catch (UnsupportedCharsetException uce) {
+        // legal but not available on this platform
+        continue;
+      }
+      assertSame(charset.name(), eci, CharacterSetECI.getCharacterSetECI(charset));
+      assertSame(charset.name(), eci, CharacterSetECI.getCharacterSetECIByName(charset.name()));
     }
   }
 
