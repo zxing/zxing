@@ -57,6 +57,15 @@ public final class MinimalEncoderRoundTripTestCase extends Assert {
   }
 
   @Test
+  public void testShiftJISOneWayMappings() throws Exception {
+    // Shift_JIS encodes the yen sign as 0x5C and the overline as 0x7E, which decode as a backslash and a tilde
+    assertRoundTrip("\u65e5\u00a5");
+    assertRoundTrip("\u0416\u00a5\u65e5");
+    assertRoundTrip("\u30c6\u30b9\u30c8\u00a5100");
+    assertRoundTrip("\u65e5\u203e");
+  }
+
+  @Test
   public void testFNC1PrefixCountsTowardsCapacity() throws Exception {
     // The leading FNC1 was left out when deciding how the data ends in the symbol
     assertRoundTrip("SPORE", 29);

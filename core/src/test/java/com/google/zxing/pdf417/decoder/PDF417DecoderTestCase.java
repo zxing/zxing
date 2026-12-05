@@ -584,6 +584,14 @@ public class PDF417DecoderTestCase extends Assert {
   }
 
   @Test
+  public void testECIShiftJISOneWayMappings() throws Exception {
+    // Shift_JIS encodes the yen sign as 0x5C and the overline as 0x7E, which decode as a backslash and a tilde
+    encodeDecode("\u65e5\u00a5", null, true, true);
+    encodeDecode("\u0416\u00a5\u65e5", null, true, true);
+    encodeDecode("\u65e5\u203e", null, true, true);
+  }
+
+  @Test
   public void testBinaryMultiECI() throws Exception {
     //Test the cases described in 5.5.5.3 "ECI and Byte Compaction mode using latch 924 and 901"
     performDecodeTest(new int[] {5, 927, 4, 913, 200}, "\u010c");
