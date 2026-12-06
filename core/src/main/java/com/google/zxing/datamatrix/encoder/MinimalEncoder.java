@@ -512,7 +512,7 @@ public final class MinimalEncoder {
                                                         144, 174, 204, 280, 368, 456, 576, 696, 816, 1050, 1304, 1558};
     private static final int[] squareCodewordCapacities = {3, 5, 8, 12, 18, 22, 30, 36, 44, 62, 86, 114, 144, 174, 204,
                                                            280, 368, 456, 576, 696, 816, 1050, 1304, 1558};
-    private static final int[] rectangularCodewordCapacities = {5, 10, 16, 33, 32, 49};
+    private static final int[] rectangularCodewordCapacities = {5, 10, 16, 22, 32, 49};
     private final Input input;
     private final Mode mode; //the mode at the start of this edge.
     private final int fromPosition;
