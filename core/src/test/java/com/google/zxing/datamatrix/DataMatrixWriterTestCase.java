@@ -211,6 +211,23 @@ public final class DataMatrixWriterTestCase extends Assert {
     assertEquals("]Q3", qrCompact.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
   }
 
+  @Test
+  public void testCompactRectangularRoundTrip() throws Exception {
+    Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+    encodeHints.put(EncodeHintType.DATA_MATRIX_SHAPE, SymbolShapeHint.FORCE_RECTANGLE);
+    encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    // Lengths 1 to 49 cover every rectangular symbol size, including the 22 codeword 16x36 symbol
+    StringBuilder content = new StringBuilder();
+    for (int length = 1; length <= 49; length++) {
+      content.append((char) ('!' + (length * 7) % 14));
+      BitMatrix matrix = new DataMatrixWriter().encode(content.toString(), BarcodeFormat.DATA_MATRIX, 0, 0,
+          encodeHints);
+      assertTrue(matrix.getWidth() > matrix.getHeight());
+      Result result = new DataMatrixReader().decode(toBitmap(matrix));
+      assertEquals(content.toString(), result.getText());
+    }
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;
