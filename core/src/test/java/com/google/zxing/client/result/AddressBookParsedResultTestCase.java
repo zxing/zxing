@@ -120,6 +120,8 @@ public final class AddressBookParsedResultTestCase extends Assert {
                        null, null, null, null, null, null, null, null, null, null, "foo,bar");
     doTest("BEGIN:VCARD\r\nNOTE:foo\\\\nbar\r\nEND:VCARD",
            null, null, null, null, null, null, null, null, null, null, "foo\\nbar");
+    doTest("BEGIN:VCARD\r\nADR:;;foo\\\\;bar;;;\r\nORG:Org\\\\;Dept\r\nEND:VCARD",
+           null, null, null, new String[] {"foo\\\nbar"}, null, null, null, "Org\\\nDept", null, null, null);
   }
 
   @Test

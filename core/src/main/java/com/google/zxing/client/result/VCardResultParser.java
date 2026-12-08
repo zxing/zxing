@@ -40,6 +40,7 @@ public final class VCardResultParser extends ResultParser {
   private static final Pattern VCARD_LIKE_DATE = Pattern.compile("\\d{4}-?\\d{2}-?\\d{2}");
   private static final Pattern CR_LF_SPACE_TAB = Pattern.compile("\r\n[ \t]");
   private static final Pattern VCARD_ESCAPES = Pattern.compile("\\\\([,;\\\\nN])");
+  private static final Pattern VCARD_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([,;\\\\nN])|;+");
   private static final Pattern EQUALS = Pattern.compile("=");
   private static final Pattern SEMICOLON = Pattern.compile(";");
   private static final Pattern UNESCAPED_SEMICOLONS = Pattern.compile("(?<!\\\\);+");
@@ -184,11 +185,12 @@ public final class VCardResultParser extends ResultParser {
             element = UNESCAPED_SEMICOLONS.matcher(element).replaceAll("\n").trim();
           }
         } else {
-          if (parseFieldDivider) {
-            element = UNESCAPED_SEMICOLONS.matcher(element).replaceAll("\n").trim();
-          }
           element = CR_LF_SPACE_TAB.matcher(element).replaceAll("");
-          element = unescape(element);
+          if (parseFieldDivider) {
+            element = unescape(element, true).trim();
+          } else {
+            element = unescape(element, false);
+          }
         }
         // Only handle VALUE=uri specially
         if ("uri".equals(valueType)) {
@@ -218,9 +220,11 @@ public final class VCardResultParser extends ResultParser {
     return matches;
   }
 
-  // Decode all escapes in one pass, so that an escaped backslash followed by "n" is not read as a newline
-  private static String unescape(String value) {
-    Matcher matcher = VCARD_ESCAPES.matcher(value);
+  // Decode escapes (and ";" field dividers when requested) in one pass, so that an escaped backslash
+  // followed by "n" or ";" is not misread
+  private static String unescape(String value, boolean parseFieldDivider) {
+    Pattern pattern = parseFieldDivider ? VCARD_ESCAPES_OR_SEMICOLONS : VCARD_ESCAPES;
+    Matcher matcher = pattern.matcher(value);
     if (!matcher.find()) {
       return value;
     }
@@ -228,8 +232,13 @@ public final class VCardResultParser extends ResultParser {
     int last = 0;
     do {
       result.append(value, last, matcher.start());
-      char escaped = matcher.group(1).charAt(0);
-      result.append(escaped == 'n' || escaped == 'N' ? '\n' : escaped);
+      String escapedGroup = matcher.group(1);
+      if (escapedGroup == null) {
+        result.append('\n');
+      } else {
+        char escaped = escapedGroup.charAt(0);
+        result.append(escaped == 'n' || escaped == 'N' ? '\n' : escaped);
+      }
       last = matcher.end();
     } while (matcher.find());
     result.append(value, last, value.length());
