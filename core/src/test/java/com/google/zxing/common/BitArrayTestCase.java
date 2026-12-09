@@ -235,6 +235,49 @@ public final class BitArrayTestCase extends Assert {
     assertEquals(a.hashCode(), b.hashCode());
   }
 
+  @Test
+  public void testEqualsIgnoresSpareCapacity() {
+    BitArray appended = new BitArray();
+    BitArray sized = new BitArray(97);
+    for (int i = 0; i < 97; i++) {
+      boolean bit = i % 3 == 0;
+      appended.appendBit(bit);
+      if (bit) {
+        sized.set(i);
+      }
+    }
+    // Appending grew the backing array beyond what 97 bits need
+    assertTrue(appended.getBitArray().length > sized.getBitArray().length);
+    assertEquals(appended, sized);
+    assertEquals(sized, appended);
+    assertEquals(appended.hashCode(), sized.hashCode());
+    sized.flip(96);
+    assertNotEquals(appended, sized);
+    assertNotEquals(sized, appended);
+  }
+
+  @Test
+  public void testXorIgnoresSpareCapacity() {
+    BitArray appended = new BitArray();
+    BitArray sized = new BitArray(97);
+    for (int i = 0; i < 97; i++) {
+      appended.appendBit(i % 3 == 0);
+      if (i % 5 == 0) {
+        sized.set(i);
+      }
+    }
+    assertTrue(appended.getBitArray().length > sized.getBitArray().length);
+    BitArray appendedXorSized = appended.clone();
+    appendedXorSized.xor(sized);
+    BitArray sizedXorAppended = sized.clone();
+    sizedXorAppended.xor(appended);
+    for (int i = 0; i < 97; i++) {
+      boolean expected = (i % 3 == 0) != (i % 5 == 0);
+      assertEquals(expected, appendedXorSized.get(i));
+      assertEquals(expected, sizedXorAppended.get(i));
+    }
+  }
+
   private static int[] reverseOriginal(int[] oldBits, int size) {
     int[] newBits = new int[oldBits.length];
     for (int i = 0; i < size; i++) {

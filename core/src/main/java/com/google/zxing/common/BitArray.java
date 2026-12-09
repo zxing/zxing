@@ -256,7 +256,8 @@ public final class BitArray implements Cloneable {
     if (size != other.size) {
       throw new IllegalArgumentException("Sizes don't match");
     }
-    for (int i = 0; i < bits.length; i++) {
+    int numInts = intsInUse();
+    for (int i = 0; i < numInts; i++) {
       // The last int could be incomplete (i.e. not have 32 bits in
       // it) but there is no problem since 0 XOR 0 == 0.
       bits[i] ^= other.bits[i];
@@ -329,18 +330,40 @@ public final class BitArray implements Cloneable {
     return new int[(size + 31) / 32];
   }
 
+  /**
+   * @return number of ints that hold the bits of this array. The backing array can be longer:
+   *  appending grows it ahead of need, so two arrays with the same bits can differ in capacity.
+   */
+  private int intsInUse() {
+    return (size + 31) / 32;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (!(o instanceof BitArray)) {
       return false;
     }
     BitArray other = (BitArray) o;
-    return size == other.size && Arrays.equals(bits, other.bits);
+    if (size != other.size) {
+      return false;
+    }
+    int numInts = intsInUse();
+    for (int i = 0; i < numInts; i++) {
+      if (bits[i] != other.bits[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override
   public int hashCode() {
-    return 31 * size + Arrays.hashCode(bits);
+    int result = size;
+    int numInts = intsInUse();
+    for (int i = 0; i < numInts; i++) {
+      result = 31 * result + bits[i];
+    }
+    return result;
   }
 
   @Override
