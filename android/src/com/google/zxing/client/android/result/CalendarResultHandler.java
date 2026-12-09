@@ -26,6 +26,7 @@ import android.app.Activity;
 import android.content.Intent;
 
 import java.text.DateFormat;
+import java.util.TimeZone;
 
 /**
  * Handles calendar entries encoded in QR Codes.
@@ -168,9 +169,14 @@ public final class CalendarResultHandler extends ResultHandler {
     if (date < 0L) {
       return null;
     }
-    DateFormat format = allDay
-        ? DateFormat.getDateInstance(DateFormat.MEDIUM)
-        : DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
+    DateFormat format;
+    if (allDay) {
+      format = DateFormat.getDateInstance(DateFormat.MEDIUM);
+      // A date without a time is midnight of that day in GMT; see CalendarParsedResult
+      format.setTimeZone(TimeZone.getTimeZone("GMT"));
+    } else {
+      format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
+    }
     return format.format(date);
   }
 

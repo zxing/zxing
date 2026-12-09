@@ -200,21 +200,16 @@ public final class CalendarParsedResult extends ParsedResult {
     }
     if (when.length() == 8) {
       // Show only year/month/day
-      DateFormat format = new SimpleDateFormat("yyyyMMdd", Locale.ENGLISH);
       // For dates without a time, for purposes of interacting with Android, the resulting timestamp
       // needs to be midnight of that day in GMT. See:
       // http://code.google.com/p/android/issues/detail?id=8330
-      format.setTimeZone(TimeZone.getTimeZone("GMT"));
-      // Reject out-of-range fields (for example month 13 or day 32) instead of silently rolling
-      // them over into a different, valid-looking date.
-      format.setLenient(false);
-      return format.parse(when).getTime();
+      return parseDateTimeString(when, "yyyyMMdd", TimeZone.getTimeZone("GMT"));
     }
     // The when string can be local time, or UTC if it ends with a Z
     if (when.length() == 16 && when.charAt(15) == 'Z') {
-      return parseDateTimeString(when.substring(0, 15), TimeZone.getTimeZone("GMT"));
+      return parseDateTimeString(when.substring(0, 15), "yyyyMMdd'T'HHmmss", TimeZone.getTimeZone("GMT"));
     }
-    return parseDateTimeString(when, TimeZone.getDefault());
+    return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", TimeZone.getDefault());
   }
 
   private static String format(boolean allDay, long date) {
@@ -250,8 +245,9 @@ public final class CalendarParsedResult extends ParsedResult {
     return durationMS;
   }
 
-  private static long parseDateTimeString(String dateTimeString, TimeZone timeZone) throws ParseException {
-    DateFormat format = new SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.ENGLISH);
+  private static long parseDateTimeString(String dateTimeString, String pattern, TimeZone timeZone)
+      throws ParseException {
+    DateFormat format = new SimpleDateFormat(pattern, Locale.ENGLISH);
     format.setTimeZone(timeZone);
     // Reject out-of-range fields (for example month 13, day 32 or hour 24) instead of silently
     // rolling them over into a different, valid-looking date-time.
