@@ -251,7 +251,7 @@ public abstract class ResultParser {
       return true;
     }
     char previous = s.charAt(pos - 1);
-    if (previous == '\r' || previous == '\n') {
+    if (endChar == '\r' && previous == '\n') {
       return true;
     }
     return previous == endChar && countPrecedingBackslashes(s, pos - 1) % 2 == 0;
