@@ -16,8 +16,18 @@
 
 package com.google.zxing.client.j2se;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.qrcode.QRCodeWriter;
 import org.junit.Assert;
 import org.junit.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /**
  * Tests {@link CommandLineRunner}.
@@ -30,6 +40,48 @@ public final class CommandLineRunnerTestCase extends Assert {
       DecodeWorkerTestCase.IMAGE_DATA_URI, DecodeWorkerTestCase.IMAGE_NOBARCODE_DATA_URI };
     // Not a lot to do here but make sure it runs
     CommandLineRunner.main(args);
+  }
+
+  @Test
+  public void testLocalFilePathWithSpace() throws Exception {
+    Path dir = Files.createTempDirectory(Paths.get("target"), "command line runner ");
+    Path image = dir.resolve("barcode.png");
+    try {
+      MatrixToImageWriter.writeToPath(
+          new QRCodeWriter().encode("local file", BarcodeFormat.QR_CODE, 100, 100), "png", image);
+      String output = runBrief(image.toString());
+      assertTrue(output, output.contains(": Success"));
+    } finally {
+      Files.deleteIfExists(image);
+      Files.delete(dir);
+    }
+  }
+
+  @Test
+  public void testRelativeDirectoryPath() throws Exception {
+    Path dir = Files.createTempDirectory(Paths.get("target"), "commandlinerunner");
+    Path image = dir.resolve("barcode.png");
+    try {
+      MatrixToImageWriter.writeToPath(
+          new QRCodeWriter().encode("local directory", BarcodeFormat.QR_CODE, 100, 100), "png", image);
+      String output = runBrief(dir.toString().replace(File.separatorChar, '/'));
+      assertTrue(output, output.contains(": Success"));
+    } finally {
+      Files.deleteIfExists(image);
+      Files.delete(dir);
+    }
+  }
+
+  private static String runBrief(String input) throws Exception {
+    PrintStream originalOut = System.out;
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8.name())) {
+      System.setOut(out);
+      CommandLineRunner.main(new String[] { "--brief", input });
+    } finally {
+      System.setOut(originalOut);
+    }
+    return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
   }
 
 }
