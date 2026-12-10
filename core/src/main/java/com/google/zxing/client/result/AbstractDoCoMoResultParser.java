@@ -29,11 +29,18 @@ package com.google.zxing.client.result;
 abstract class AbstractDoCoMoResultParser extends ResultParser {
 
   static String[] matchDoCoMoPrefixedField(String prefix, String rawText) {
-    return matchPrefixedField(prefix, rawText, ';', true);
+    return matchPrefixedField(prefix, stripScheme(rawText), ';', true);
   }
 
   static String matchSingleDoCoMoPrefixedField(String prefix, String rawText, boolean trim) {
-    return matchSinglePrefixedField(prefix, rawText, ';', trim);
+    return matchSinglePrefixedField(prefix, stripScheme(rawText), ';', trim);
+  }
+
+  /**
+   * Drops the leading "MECARD:", "MATMSG:" etc. so that the first field starts at index 0.
+   */
+  private static String stripScheme(String rawText) {
+    return rawText.substring(rawText.indexOf(':') + 1);
   }
 
 }

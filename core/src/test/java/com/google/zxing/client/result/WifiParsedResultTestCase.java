@@ -72,6 +72,14 @@ public final class WifiParsedResultTestCase extends Assert {
     doTest("WIFI:T:WPA;S:test;P:\\\"abcd\\\";;", "test", "\"abcd\"", "WPA");
   }
 
+  @Test
+  public void testFieldPrefixInsideValue() {
+    // A field name inside another value is not the start of that field
+    doTest("WIFI:T:WPA;S:SHOP:2G;P:secret;;", "SHOP:2G", "secret", "WPA");
+    doTest("WIFI:S:NET:1;T:WPA;P:pw;;", "NET:1", "pw", "WPA");
+    doTest("WIFI:T:WPA;S:Cafe\\;P:guest;P:secret;;", "Cafe;P:guest", "secret", "WPA");
+  }
+
   /**
    * Given the string contents for the barcode, check that it matches our expectations
    */

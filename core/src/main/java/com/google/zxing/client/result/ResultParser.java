@@ -206,6 +206,11 @@ public abstract class ResultParser {
       if (i < 0) {
         break;
       }
+      if (!isFieldStart(rawText, i, endChar)) {
+        // The prefix is inside another field's value, like "P:" in "S:SHOP:2G"
+        i++;
+        continue;
+      }
       i += prefix.length(); // Skip past this prefix we found to start
       int start = i; // Found the start of a match here
       boolean more = true;
@@ -239,6 +244,17 @@ public abstract class ResultParser {
       return null;
     }
     return matches.toArray(EMPTY_STR_ARRAY);
+  }
+
+  private static boolean isFieldStart(CharSequence s, int pos, char endChar) {
+    if (pos == 0) {
+      return true;
+    }
+    char previous = s.charAt(pos - 1);
+    if (endChar == '\r' && previous == '\n') {
+      return true;
+    }
+    return previous == endChar && countPrecedingBackslashes(s, pos - 1) % 2 == 0;
   }
 
   private static int countPrecedingBackslashes(CharSequence s, int pos) {
