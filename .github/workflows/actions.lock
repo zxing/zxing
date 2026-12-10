@@ -6,13 +6,7 @@ workflows:
     '.github/workflows/codeql-analysis.yml':
         - 'actions/checkout@v7.0.1'
         - 'github/codeql-action@v4.39.6'
-    '.github/workflows/test_java_17.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/setup-java@v6.3.0'
-    '.github/workflows/test_java_21.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/setup-java@v6.3.0'
-    '.github/workflows/test_java_8.yml':
+    '.github/workflows/test.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-java@v6.3.0'
 dependencies:
