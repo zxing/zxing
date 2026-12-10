@@ -6,15 +6,20 @@ on:
   pull_request:
     branches: [ master ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
 
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
     - name: Set up JDK 8
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@v6.3.0
       with:
         java-version: '8'
         distribution: 'temurin'
