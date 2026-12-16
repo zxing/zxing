@@ -228,6 +228,30 @@ public final class DataMatrixWriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testLargestSymbolRoundTrip() throws Exception {
+    // Payload large enough to require the 144x144 symbol, whose interleaved
+    // blocks have unequal data lengths (eight blocks of 156 codewords and
+    // two of 155). Regression test for #2207.
+    String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    StringBuilder content = new StringBuilder();
+    int seed = 0x9E3779B9;
+    while (content.length() < 1450) {
+      seed = seed * 1664525 + 1013904223;
+      content.append(alphabet.charAt((seed >>> 16) & 63));
+    }
+    Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+    encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    BitMatrix matrix = new DataMatrixWriter().encode(content.toString(), BarcodeFormat.DATA_MATRIX, 0, 0,
+        encodeHints);
+    assertEquals(144, matrix.getWidth());
+    assertEquals(144, matrix.getHeight());
+    Map<DecodeHintType,Object> decodeHints = new EnumMap<>(DecodeHintType.class);
+    decodeHints.put(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+    Result result = new DataMatrixReader().decode(toBitmap(matrix), decodeHints);
+    assertEquals(content.toString(), result.getText());
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;
