@@ -101,13 +101,15 @@ public final class CommandLineRunner {
    * {@code C:\images\barcode.png} and paths with spaces work. Any other argument must be a URI.
    */
   private static URI toURI(String inputPath) throws URISyntaxException {
-    try {
-      Path path = Paths.get(inputPath);
-      if (Files.exists(path)) {
-        return path.toUri();
+    if (!inputPath.isEmpty()) {
+      try {
+        Path path = Paths.get(inputPath);
+        if (Files.exists(path)) {
+          return path.toUri();
+        }
+      } catch (InvalidPathException ipe) {
+        // Not a local path, such as a URI with a scheme on Windows
       }
-    } catch (InvalidPathException ipe) {
-      // Not a local path, such as a URI with a scheme on Windows
     }
     return new URI(inputPath);
   }
@@ -128,12 +130,6 @@ public final class CommandLineRunner {
         }
       } else {
         expanded.add(input);
-      }
-    }
-    for (int i = 0; i < expanded.size(); i++) {
-      URI input = expanded.get(i);
-      if (input.getScheme() == null) {
-        expanded.set(i, Paths.get(input.getRawPath()).toUri());
       }
     }
     return expanded;

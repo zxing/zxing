@@ -23,6 +23,7 @@ import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -43,23 +44,35 @@ public final class CommandLineRunnerTestCase extends Assert {
   }
 
   @Test
-  public void testLocalFilePathWithSpace() throws Exception {
-    Path dir = Files.createTempDirectory(Paths.get("target"), "command line runner ");
+  public void testLocalPaths() throws Exception {
+    Path targetDir = Files.createDirectories(Paths.get("target"));
+    Path dir = Files.createTempDirectory(targetDir, "command line runner ");
     Path image = dir.resolve("barcode.png");
     try {
       MatrixToImageWriter.writeToPath(
           new QRCodeWriter().encode("local file", BarcodeFormat.QR_CODE, 100, 100), "png", image);
-      String output = runBrief(image.toString());
-      assertTrue(output, output.contains(": Success"));
+      String[] inputs = {
+        image.toString(),
+        image.toAbsolutePath().toString(),
+        image.toAbsolutePath().toString().replace(File.separatorChar, '/'),
+        image.toUri().toString(),
+        dir.toString().replace(File.separatorChar, '/'),
+        dir.toAbsolutePath().toString()
+      };
+      for (String input : inputs) {
+        String output = runBrief(input);
+        assertTrue(input + " -> " + output, output.contains(": Success"));
+      }
     } finally {
       Files.deleteIfExists(image);
-      Files.delete(dir);
+      Files.deleteIfExists(dir);
     }
   }
 
   @Test
   public void testRelativeDirectoryPath() throws Exception {
-    Path dir = Files.createTempDirectory(Paths.get("target"), "commandlinerunner");
+    Path targetDir = Files.createDirectories(Paths.get("target"));
+    Path dir = Files.createTempDirectory(targetDir, "commandlinerunner");
     Path image = dir.resolve("barcode.png");
     try {
       MatrixToImageWriter.writeToPath(
@@ -68,8 +81,15 @@ public final class CommandLineRunnerTestCase extends Assert {
       assertTrue(output, output.contains(": Success"));
     } finally {
       Files.deleteIfExists(image);
-      Files.delete(dir);
+      Files.deleteIfExists(dir);
     }
+  }
+
+  @Test
+  public void testEmptyAndNonExistentInputs() {
+    assertThrows(IOException.class, () -> runBrief(""));
+    assertThrows(IOException.class, () -> runBrief("no-such-file.png"));
+    assertThrows(IOException.class, () -> runBrief("#fragment"));
   }
 
   private static String runBrief(String input) throws Exception {
