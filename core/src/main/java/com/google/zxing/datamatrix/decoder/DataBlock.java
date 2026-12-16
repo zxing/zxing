@@ -45,6 +45,17 @@ final class DataBlock {
    */
   static DataBlock[] getDataBlocks(byte[] rawCodewords,
                                    Version version) {
+    return getDataBlocks(rawCodewords, version, false);
+  }
+
+  /**
+   * @param rotateECBlocks for the 144x144 version only: if true, de-interleave the error
+   *        correction codewords in the legacy rotated order (starting at block 9) used by
+   *        some encoders; if false, use the ISO/IEC 16022:2024 order (starting at block 1)
+   */
+  static DataBlock[] getDataBlocks(byte[] rawCodewords,
+                                   Version version,
+                                   boolean rotateECBlocks) {
     // Figure out the number and size of data blocks used by this version
     Version.ECBlocks ecBlocks = version.getECBlocks();
 
@@ -94,7 +105,7 @@ final class DataBlock {
     int max = result[0].codewords.length;
     for (int i = longerBlocksNumDataCodewords; i < max; i++) {
       for (int j = 0; j < numResultBlocks; j++) {
-        int jOffset = specialVersion ? (j + 8) % numResultBlocks : j;
+        int jOffset = specialVersion && rotateECBlocks ? (j + 8) % numResultBlocks : j;
         int iOffset = specialVersion && jOffset > 7 ? i - 1 : i;
         result[jOffset].codewords[iOffset] = rawCodewords[rawCodewordsOffset++];
       }
