@@ -19,6 +19,7 @@ package com.google.zxing.datamatrix;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
+import com.google.zxing.Dimension;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.LuminanceSource;
 import com.google.zxing.MultiFormatReader;
@@ -230,9 +231,10 @@ public final class DataMatrixWriterTestCase extends Assert {
 
   @Test
   public void testLargestSymbolRoundTrip() throws Exception {
-    // Payload large enough to require the 144x144 symbol, whose interleaved
-    // blocks have unequal data lengths (eight blocks of 156 codewords and
-    // two of 155). Regression test for #2207.
+    // The 144x144 symbol is the only size whose interleaved blocks have unequal
+    // data lengths (eight blocks of 156 codewords and two of 155), and its error
+    // correction layout is where ISO/IEC 16022:2024 and legacy encoders differ.
+    // Regression test for #2207: symbols written here must decode back.
     String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     StringBuilder content = new StringBuilder();
     int seed = 0x9E3779B9;
@@ -240,16 +242,21 @@ public final class DataMatrixWriterTestCase extends Assert {
       seed = seed * 1664525 + 1013904223;
       content.append(alphabet.charAt((seed >>> 16) & 63));
     }
-    Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
-    encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
-    BitMatrix matrix = new DataMatrixWriter().encode(content.toString(), BarcodeFormat.DATA_MATRIX, 0, 0,
-        encodeHints);
-    assertEquals(144, matrix.getWidth());
-    assertEquals(144, matrix.getHeight());
-    Map<DecodeHintType,Object> decodeHints = new EnumMap<>(DecodeHintType.class);
-    decodeHints.put(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
-    Result result = new DataMatrixReader().decode(toBitmap(matrix), decodeHints);
-    assertEquals(content.toString(), result.getText());
+    for (boolean compact : new boolean[] {false, true}) {
+      Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+      encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, compact);
+      encodeHints.put(EncodeHintType.MIN_SIZE, new Dimension(144, 144));
+      BitMatrix matrix = new DataMatrixWriter().encode(content.toString(), BarcodeFormat.DATA_MATRIX, 0, 0,
+          encodeHints);
+      assertEquals(144, matrix.getWidth());
+      assertEquals(144, matrix.getHeight());
+      // Default detection (toBitmap adds a quiet zone) and pure-barcode decoding
+      assertEquals(content.toString(), new DataMatrixReader().decode(toBitmap(matrix)).getText());
+      Map<DecodeHintType,Object> decodeHints =
+          Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+      assertEquals(content.toString(),
+          new DataMatrixReader().decode(toBitmap(matrix), decodeHints).getText());
+    }
   }
 
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
