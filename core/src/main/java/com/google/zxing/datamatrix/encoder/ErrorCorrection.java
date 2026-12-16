@@ -117,27 +117,15 @@ public final class ErrorCorrection {
         dataSizes[i] = symbolInfo.getDataLengthForInterleavedBlock(i + 1);
         errorSizes[i] = symbolInfo.getErrorLengthForInterleavedBlock(i + 1);
       }
-      String[] eccBlocks = new String[blockCount];
-      int maxBlockLength = 0;
       for (int block = 0; block < blockCount; block++) {
         StringBuilder temp = new StringBuilder(dataSizes[block]);
         for (int d = block; d < symbolInfo.getDataCapacity(); d += blockCount) {
           temp.append(codewords.charAt(d));
         }
-        eccBlocks[block] = createECCBlock(temp.toString(), errorSizes[block]);
-        maxBlockLength = Math.max(maxBlockLength, dataSizes[block] + errorSizes[block]);
-      }
-      // Interleave by position within each block. This matters when blocks have
-      // different data lengths (the 144x144 symbol): the error correction
-      // codewords of the shorter blocks start one position earlier, so they
-      // precede the first error correction codewords of the longer blocks.
-      int pos = symbolInfo.getDataCapacity();
-      for (int i = 0; i < maxBlockLength; i++) {
-        for (int block = 0; block < blockCount; block++) {
-          int eccIndex = i - dataSizes[block];
-          if (eccIndex >= 0 && eccIndex < errorSizes[block]) {
-            sb.setCharAt(pos++, eccBlocks[block].charAt(eccIndex));
-          }
+        String ecc = createECCBlock(temp.toString(), errorSizes[block]);
+        int pos = 0;
+        for (int e = block; e < errorSizes[block] * blockCount; e += blockCount) {
+          sb.setCharAt(symbolInfo.getDataCapacity() + e, ecc.charAt(pos++));
         }
       }
     }
