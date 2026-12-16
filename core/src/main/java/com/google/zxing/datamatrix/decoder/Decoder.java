@@ -101,8 +101,24 @@ public final class Decoder {
 
     // Read codewords
     byte[] codewords = parser.readCodewords();
+    try {
+      // ISO/IEC 16022:2024 layout: error correction codewords start at block 1
+      return decodeCodewords(codewords, version, hints, false);
+    } catch (ChecksumException e) {
+      if (version.getVersionNumber() != 24) {
+        throw e;
+      }
+      // 144x144 symbols from some encoders use the legacy rotated layout, where
+      // error correction codewords start at block 9; retry with that layout
+      return decodeCodewords(codewords, version, hints, true);
+    }
+  }
+
+  private DecoderResult decodeCodewords(byte[] codewords, Version version,
+                                        Map<DecodeHintType,?> hints, boolean rotateECBlocks)
+      throws FormatException, ChecksumException {
     // Separate into data blocks
-    DataBlock[] dataBlocks = DataBlock.getDataBlocks(codewords, version);
+    DataBlock[] dataBlocks = DataBlock.getDataBlocks(codewords, version, rotateECBlocks);
 
     // Count total number of data bytes
     int totalBytes = 0;
