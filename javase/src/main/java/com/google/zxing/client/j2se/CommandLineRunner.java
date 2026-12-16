@@ -22,6 +22,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -59,17 +60,7 @@ public final class CommandLineRunner {
 
     List<URI> inputs = new ArrayList<>(config.inputPaths.size());
     for (String inputPath : config.inputPaths) {
-      URI uri;
-      try {
-        uri = new URI(inputPath);
-      } catch (URISyntaxException use) {
-        // Assume it must be a file
-        if (!Files.exists(Paths.get(inputPath))) {
-          throw use;
-        }
-        uri = new URI("file", inputPath, null);
-      }
-      inputs.add(uri);
+      inputs.add(toURI(inputPath));
     }
 
     do {
@@ -105,6 +96,24 @@ public final class CommandLineRunner {
     }
   }
 
+  /**
+   * Reads an argument naming an existing local file or directory as a path, so that native paths such as
+   * {@code C:\images\barcode.png} and paths with spaces work. Any other argument must be a URI.
+   */
+  private static URI toURI(String inputPath) throws URISyntaxException {
+    if (!inputPath.isEmpty()) {
+      try {
+        Path path = Paths.get(inputPath);
+        if (Files.exists(path)) {
+          return path.toUri();
+        }
+      } catch (InvalidPathException ipe) {
+        // Not a local path, such as a URI with a scheme on Windows
+      }
+    }
+    return new URI(inputPath);
+  }
+
   private static List<URI> expand(Iterable<URI> inputs) throws IOException {
     List<URI> expanded = new ArrayList<>();
     for (URI input : inputs) {
@@ -121,12 +130,6 @@ public final class CommandLineRunner {
         }
       } else {
         expanded.add(input);
-      }
-    }
-    for (int i = 0; i < expanded.size(); i++) {
-      URI input = expanded.get(i);
-      if (input.getScheme() == null) {
-        expanded.set(i, Paths.get(input.getRawPath()).toUri());
       }
     }
     return expanded;
