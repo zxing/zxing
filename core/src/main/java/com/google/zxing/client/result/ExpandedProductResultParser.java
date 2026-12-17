@@ -131,6 +131,12 @@ public final class ExpandedProductResultParser extends ResultParser {
         case "3921":
         case "3922":
         case "3923":
+        case "3924":
+        case "3925":
+        case "3926":
+        case "3927":
+        case "3928":
+        case "3929":
           price = value;
           priceIncrement = ai.substring(3);
           break;
@@ -138,6 +144,12 @@ public final class ExpandedProductResultParser extends ResultParser {
         case "3931":
         case "3932":
         case "3933":
+        case "3934":
+        case "3935":
+        case "3936":
+        case "3937":
+        case "3938":
+        case "3939":
           if (value.length() < 4) {
             // The value must have more of 3 symbols (3 for currency and
             // 1 at least for the price)
