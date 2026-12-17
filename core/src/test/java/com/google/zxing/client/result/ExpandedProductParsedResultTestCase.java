@@ -91,6 +91,24 @@ public final class ExpandedProductParsedResultTestCase extends Assert {
     assertNotNull(parser.parse(new Result("(01)66546(13)001205(3932", null, null, BarcodeFormat.RSS_EXPANDED)));
   }
 
+  @Test
+  public void testPriceWithAnyDecimalPosition() {
+    // GS1 defines 392n and 393n for n = 0..9, the last digit being the implied decimal position
+    for (int n = 0; n <= 9; n++) {
+      ExpandedProductParsedResult o = parse("(01)66546(392" + n + ")1234");
+      assertEquals("1234", o.getPrice());
+      assertEquals(String.valueOf(n), o.getPriceIncrement());
+      assertNull(o.getPriceCurrency());
+      assertTrue(o.getUncommonAIs().isEmpty());
+
+      o = parse("(01)66546(393" + n + ")9781234");
+      assertEquals("1234", o.getPrice());
+      assertEquals(String.valueOf(n), o.getPriceIncrement());
+      assertEquals("978", o.getPriceCurrency());
+      assertTrue(o.getUncommonAIs().isEmpty());
+    }
+  }
+
   private static ExpandedProductParsedResult parse(String text) {
     return new ExpandedProductResultParser().parse(new Result(text, null, null, BarcodeFormat.RSS_EXPANDED));
   }
