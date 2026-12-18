@@ -45,16 +45,17 @@ class C40Encoder implements Encoder {
       int available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
       int rest = buffer.length() % 3;
       if ((rest == 2 && available != 2) ||
-          (rest == 1 && (lastCharSize > 3 || available != 1))) {
+          (rest == 1 && (lastCharSize > 1 || available != 1))) {
         buffer.setLength(backtrackBufferLength);
         context.pos = backtrackStartPosition;
       }
     }
     if (buffer.length() > 0) {
       context.writeCodeword(HighLevelEncoder.LATCH_TO_C40);
+      handleEOD(context, buffer);
+    } else {
+      context.signalEncoderChange(HighLevelEncoder.ASCII_ENCODATION);
     }
-  
-    handleEOD(context, buffer);
   }
 
   @Override
@@ -77,10 +78,20 @@ class C40Encoder implements Encoder {
         //Avoid having a single C40 value in the last triplet
         StringBuilder removed = new StringBuilder();
         if ((buffer.length() % 3) == 2 && available != 2) {
-          lastCharSize = backtrackOneCharacter(context, buffer, removed, lastCharSize);
+          backtrackOneCharacter(context, buffer, removed, lastCharSize);
+          unwritten = (buffer.length() / 3) * 2;
+          curCodewordCount = context.getCodewordCount() + unwritten;
+          context.updateSymbolInfo(curCodewordCount);
+          available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
+          lastCharSize = lastEncodedCharSize(context, buffer, removed);
         }
-        while ((buffer.length() % 3) == 1 && (lastCharSize > 3 || available != 1)) {
-          lastCharSize = backtrackOneCharacter(context, buffer, removed, lastCharSize);
+        while ((buffer.length() % 3) == 1 && (lastCharSize > 1 || available != 1)) {
+          backtrackOneCharacter(context, buffer, removed, lastCharSize);
+          unwritten = (buffer.length() / 3) * 2;
+          curCodewordCount = context.getCodewordCount() + unwritten;
+          context.updateSymbolInfo(curCodewordCount);
+          available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
+          lastCharSize = lastEncodedCharSize(context, buffer, removed);
         }
         break;
       }
@@ -97,6 +108,14 @@ class C40Encoder implements Encoder {
       }
     }
     handleEOD(context, buffer);
+  }
+
+  private int lastEncodedCharSize(EncoderContext context, StringBuilder buffer, StringBuilder scratch) {
+    if (buffer.length() == 0 || context.pos == 0) {
+      return 0;
+    }
+    scratch.setLength(0);
+    return encodeChar(context, context.getMessage().charAt(context.pos - 1), scratch);
   }
 
   private int backtrackOneCharacter(EncoderContext context,
