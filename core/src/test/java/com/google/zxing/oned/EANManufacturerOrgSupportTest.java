@@ -34,6 +34,9 @@ public final class EANManufacturerOrgSupportTest extends Assert {
     assertEquals("MO", support.lookupCountryIdentifier("958000"));
     assertEquals("GB", support.lookupCountryIdentifier("500000"));
     assertEquals("GB", support.lookupCountryIdentifier("509000"));
+    assertEquals("NZ", support.lookupCountryIdentifier("940000"));
+    assertEquals("NZ", support.lookupCountryIdentifier("949000"));
+    assertEquals("AZ", support.lookupCountryIdentifier("476000"));
   }
 
 }

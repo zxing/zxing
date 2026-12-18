@@ -449,7 +449,7 @@ public final class RSS14Reader extends AbstractRSSReader {
       if (decrementEven) {
         throw NotFoundException.getNotFoundInstance();
       }
-      increment(getEvenCounts(), getOddRoundingErrors());
+      increment(getEvenCounts(), getEvenRoundingErrors());
     }
     if (decrementEven) {
       decrement(getEvenCounts(), getEvenRoundingErrors());

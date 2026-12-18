@@ -163,7 +163,7 @@ final class EANManufacturerOrgSupport {
     add(new int[] {899},     "ID");
     add(new int[] {900,919}, "AT");
     add(new int[] {930,939}, "AU");
-    add(new int[] {940,949}, "AZ");
+    add(new int[] {940,949}, "NZ");
     add(new int[] {955},     "MY");
     add(new int[] {958},     "MO");
   }
