@@ -259,6 +259,33 @@ public final class DataMatrixWriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testForceC40ShortAndExtendedAsciiTailRoundTrip() throws Exception {
+    Map<EncodeHintType,Object> encodeHints = Collections.singletonMap(EncodeHintType.FORCE_C40, Boolean.TRUE);
+    Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+
+    String[] payloads = {
+        "A",
+        "\u00E1",
+        "AA!",
+        "A\u00C1",
+        "AA\u00C1",
+        "AAAAAAA\u00C1",
+        "AAAAAAAAAA\u00C1",
+        "AAAAAAAAAAAAA\u00C1",
+        "AAAAAAAAAAAAAAAAAAA\u00C1",
+        "AAAAAAAAAAAAAAAAAAAAAA\u00C1",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAA\u00C1",
+        "AAAAAAAA!",
+        "AAAAAAAAa",
+        "AAAAAAAA\u0001"
+    };
+    for (String payload : payloads) {
+      BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, encodeHints);
+      assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix), pureHints).getText());
+    }
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;
