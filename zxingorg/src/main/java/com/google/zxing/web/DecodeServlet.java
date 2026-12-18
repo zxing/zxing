@@ -123,12 +123,12 @@ public final class DecodeServlet extends HttpServlet {
     ServletContext context = servletConfig.getServletContext();
     logger.addHandler(new ServletContextLogHandler(context));
 
-    URL blockURL = context.getClassLoader().getResource("/private/uri-block-substrings.txt");
+    URL blockURL = context.getClassLoader().getResource("private/uri-block-substrings.txt");
     if (blockURL == null) {
       blockedURLSubstrings = Collections.emptyList();
     } else {
       try {
-        blockedURLSubstrings = Resources.readLines(blockURL, StandardCharsets.UTF_8);
+        blockedURLSubstrings = loadBlockedURLSubstrings(blockURL);
       } catch (IOException ioe) {
         throw new ServletException(ioe);
       }
@@ -143,6 +143,17 @@ public final class DecodeServlet extends HttpServlet {
     String name = getClass().getSimpleName();
     timer = new Timer(name);
     destHostTracker = new DoSTracker(timer, name, maxAccessPerTime, accessTimeMS, maxEntries, null);
+  }
+
+  static Collection<String> loadBlockedURLSubstrings(URL blockURL) throws IOException {
+    Collection<String> result = new ArrayList<>();
+    for (String line : Resources.readLines(blockURL, StandardCharsets.UTF_8)) {
+      String trimmed = line.trim();
+      if (!trimmed.isEmpty()) {
+        result.add(trimmed);
+      }
+    }
+    return result;
   }
 
   @Override
@@ -356,7 +367,7 @@ public final class DecodeServlet extends HttpServlet {
         log.info("Dimensions too small: " + width + 'x' + height);
         errorResponse(request, response, "badimage");
         return;
-      } else if (height * width > MAX_PIXELS) {
+      } else if ((long) height * width > MAX_PIXELS) {
         log.info("Dimensions too large: " + width + 'x' + height);
         errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
         return;

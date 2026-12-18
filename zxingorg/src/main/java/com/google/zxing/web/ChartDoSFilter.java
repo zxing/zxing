@@ -22,7 +22,7 @@ import jakarta.servlet.annotation.WebInitParam;
 /**
  * Protect the /chart endpoint from too many requests.
  */
-@WebFilter(urlPatterns = {"/w/chart"}, initParams = {
+@WebFilter(urlPatterns = {"/w/chart", "/w/chart.png", "/w/chart.gif", "/w/chart.jpg", "/w/chart.jpeg"}, initParams = {
   @WebInitParam(name = "maxAccessPerTime", value = "120"),
   @WebInitParam(name = "accessTimeSec", value = "60"),
   @WebInitParam(name = "maxEntries", value = "100000"),

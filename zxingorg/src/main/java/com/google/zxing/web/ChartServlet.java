@@ -54,6 +54,8 @@ import java.util.Map;
 public final class ChartServlet extends HttpServlet {
 
   private static final int MAX_DIMENSION = 4096;
+  // Cap quiet-zone margin in modules so the unscaled QR matrix (up to 177x177) stays within MAX_DIMENSION
+  private static final int MAX_MARGIN = 100;
   private static final Collection<Charset> SUPPORTED_OUTPUT_ENCODINGS = ImmutableSet.<Charset>builder()
       .add(StandardCharsets.UTF_8).add(StandardCharsets.ISO_8859_1).add(Charset.forName("Shift_JIS")).build();
 
@@ -177,7 +179,7 @@ public final class ChartServlet extends HttpServlet {
       } else {
         ecLevel = ErrorCorrectionLevel.valueOf(ldString.substring(0, pipeIndex));
         margin = Integer.parseInt(ldString.substring(pipeIndex + 1));
-        Preconditions.checkArgument(margin > 0, "Bad margin");
+        Preconditions.checkArgument(margin >= 0 && margin <= MAX_MARGIN, "Bad margin");
       }
     }
 

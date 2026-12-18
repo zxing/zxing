@@ -23,6 +23,11 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletConfig;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import jakarta.servlet.http.HttpServletResponse;
@@ -63,6 +68,21 @@ public final class DecodeServletTestCase extends Assert {
     assertEquals("--error-correction_level\n", response.getContentAsString());
 
     servlet.destroy();
+  }
+
+  @Test
+  public void testLoadBlockedURLSubstringsSkipsBlankLines() throws Exception {
+    Path temp = Files.createTempFile("blocklist", ".txt");
+    try {
+      Files.write(temp, Arrays.asList("bad.example", "", "   ", "evil.example"), StandardCharsets.UTF_8);
+      assertEquals(Arrays.asList("bad.example", "evil.example"),
+          DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
+      Files.write(temp, Collections.singletonList("   "), StandardCharsets.UTF_8);
+      assertEquals(Collections.emptyList(),
+          DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
+    } finally {
+      Files.deleteIfExists(temp);
+    }
   }
 
 }

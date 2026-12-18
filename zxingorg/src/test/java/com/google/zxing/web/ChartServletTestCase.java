@@ -55,4 +55,33 @@ public final class ChartServletTestCase extends Assert {
     servlet.destroy();
   }
 
+  @Test
+  public void testMarginBounds() throws Exception {
+    ChartServlet servlet = new ChartServlet();
+
+    for (String margin : new String[] { "0", "4", "100" }) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setRequestURI("/w/chart.png");
+      request.setParameter("chl", "foo");
+      request.setParameter("chs", "100x100");
+      request.setParameter("chld", "L|" + margin);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      servlet.doGet(request, response);
+      assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+    }
+
+    for (String margin : new String[] { "-1", "101", "50000" }) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setRequestURI("/w/chart.png");
+      request.setParameter("chl", "foo");
+      request.setParameter("chs", "100x100");
+      request.setParameter("chld", "L|" + margin);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      servlet.doGet(request, response);
+      assertEquals(HttpServletResponse.SC_BAD_REQUEST, response.getStatus());
+    }
+
+    servlet.destroy();
+  }
+
 }
