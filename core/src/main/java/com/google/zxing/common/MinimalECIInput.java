@@ -318,16 +318,18 @@ public class MinimalECIInput implements ECIInput {
 
   private static final class InputEdge {
     private final char c;
+    private final boolean fnc1;
     private final int encoderIndex; //the encoding of this edge
     private final InputEdge previous;
     private final int cachedTotalSize;
 
     private InputEdge(char c, ECIEncoderSet encoderSet, int encoderIndex, InputEdge previous, int fnc1) {
-      this.c = c == fnc1 ? 1000 : c;
+      this.c = c;
+      this.fnc1 = c == fnc1;
       this.encoderIndex = encoderIndex;
       this.previous = previous;
 
-      int size = this.c == 1000 ? 1 : encoderSet.encode(c, encoderIndex).length;
+      int size = this.fnc1 ? 1 : encoderSet.encode(c, encoderIndex).length;
       int previousEncoderIndex = previous == null ? 0 : previous.encoderIndex;
       if (previousEncoderIndex != encoderIndex) {
         size += COST_PER_ECI;
@@ -339,7 +341,7 @@ public class MinimalECIInput implements ECIInput {
     }
 
     boolean isFNC1() {
-      return c == 1000;
+      return fnc1;
     }
 
   }
