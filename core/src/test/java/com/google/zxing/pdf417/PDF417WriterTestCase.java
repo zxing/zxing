@@ -20,9 +20,15 @@ import java.util.EnumMap;
 import java.util.Map;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
 import com.google.zxing.EncodeHintType;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.Result;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.pdf417.encoder.Compaction;
+import com.google.zxing.pdf417.encoder.PDF417;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -66,6 +72,37 @@ public final class PDF417WriterTestCase extends Assert {
         "X X X X X X X X   X   X   X       X X X X X   X   X X X X   X X     X           X   X       X X X X   X       X   X         X X X X     X           X X X   X       X X   X X X X   X   X X X X X   X X     X X X X X X X   X       X   X     X \n" +
         "X X X X X X X X   X   X   X       X X X X X   X   X X X X   X X     X           X   X       X X X X   X       X   X         X X X X     X           X X X   X       X X   X X X X   X   X X X X X   X X     X X X X X X X   X       X   X     X \n";
     assertEquals(expected, matrix.toString());
+  }
+
+  @Test
+  public void testMinimumRowsAndRoundTrip() throws Exception {
+    for (Compaction compaction : new Compaction[] { Compaction.AUTO, Compaction.TEXT }) {
+      for (String payload : new String[] { "A", "AB", "1" }) {
+        PDF417 encoder = new PDF417();
+        encoder.setCompaction(compaction);
+        encoder.generateBarcodeLogic(payload, 0, false);
+        int rows = encoder.getBarcodeMatrix().getScaledMatrix(1, 1).length;
+        assertTrue("Expected >= 3 rows for " + compaction + " " + payload + " but got " + rows,
+            rows >= PDF417Common.MIN_ROWS_IN_BARCODE);
+
+        Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+        hints.put(EncodeHintType.ERROR_CORRECTION, 0);
+        hints.put(EncodeHintType.PDF417_COMPACTION, compaction);
+        hints.put(EncodeHintType.MARGIN, 10);
+        BitMatrix matrix = new PDF417Writer().encode(payload, BarcodeFormat.PDF_417, 200, 100, hints);
+        int w = matrix.getWidth();
+        int h = matrix.getHeight();
+        int[] pixels = new int[w * h];
+        for (int y = 0; y < h; y++) {
+          for (int x = 0; x < w; x++) {
+            pixels[y * w + x] = matrix.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
+          }
+        }
+        BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(w, h, pixels)));
+        Result result = new PDF417Reader().decode(bitmap);
+        assertEquals(payload, result.getText());
+      }
+    }
   }
 
 }
