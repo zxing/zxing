@@ -59,4 +59,20 @@ public final class DoSTrackerTestCase extends Assert {
     assertTrue(tracker.isBanned("A"));
   }
 
+  @Test
+  public void testAdaptiveMaxAccessesPerTime() {
+    // Normal load with no disallowed entries must not raise the limit to Integer.MAX_VALUE
+    assertEquals(60, DoSTracker.computeNewMaxAccessesPerTime(60, 60, 5, Integer.MAX_VALUE, 0.2, 0.9));
+    // Normal load with a high disallowed count must not exceed configuredMax
+    assertEquals(60, DoSTracker.computeNewMaxAccessesPerTime(40, 60, 30, 500, 0.2, 0.9));
+    // Normal load recovers toward disallowed count when below configuredMax
+    assertEquals(45, DoSTracker.computeNewMaxAccessesPerTime(30, 60, 20, 45, 0.2, 0.9));
+    // High load with no allowed entries steps down by 1 rather than collapsing to 1
+    assertEquals(59, DoSTracker.computeNewMaxAccessesPerTime(60, 60, 0, Integer.MAX_VALUE, 1.5, 0.9));
+    // High load with only 1 allowed request respects floor (10% of configuredMax)
+    assertEquals(6, DoSTracker.computeNewMaxAccessesPerTime(60, 60, 1, Integer.MAX_VALUE, 1.5, 0.9));
+    // High load with observed allowed count lowers to that count
+    assertEquals(25, DoSTracker.computeNewMaxAccessesPerTime(60, 60, 25, 80, 1.5, 0.9));
+  }
+
 }

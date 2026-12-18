@@ -25,9 +25,13 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebFilter;
+import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Tests {@link DoSFilter} implementations.
@@ -75,6 +79,15 @@ public final class DoSFilterTestCase extends Assert {
     } finally {
       filter.destroy();
     }
+  }
+
+  @Test
+  public void testChartDoSFilterCoversAllServletMappings() {
+    Set<String> servletMappings = new HashSet<>(Arrays.asList(
+        ChartServlet.class.getAnnotation(WebServlet.class).value()));
+    Set<String> filterMappings = new HashSet<>(Arrays.asList(
+        ChartDoSFilter.class.getAnnotation(WebFilter.class).urlPatterns()));
+    assertEquals(servletMappings, filterMappings);
   }
 
   private static void initFilter(Filter filter) throws ServletException {

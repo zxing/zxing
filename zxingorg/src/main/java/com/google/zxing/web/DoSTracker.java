@@ -34,6 +34,7 @@ final class DoSTracker {
 
   private static final Logger log = Logger.getLogger(DoSTracker.class.getName());
 
+  private final int initialMaxAccessesPerTime;
   private volatile int maxAccessesPerTime;
   private final Map<String,AtomicInteger> numRecentAccesses;
 
@@ -52,6 +53,7 @@ final class DoSTracker {
              long accessTimeMS,
              int maxEntries,
              Double maxLoad) {
+    this.initialMaxAccessesPerTime = maxAccessesPerTime;
     this.maxAccessesPerTime = maxAccessesPerTime;
     this.numRecentAccesses = new LRUMap<>(maxEntries);
     timer.schedule(new TrackerTask(name, maxLoad), accessTimeMS, accessTimeMS);
@@ -84,9 +86,9 @@ final class DoSTracker {
 
     @Override
     public void run() {
-      // largest count <= maxAccessesPerTime
-      int maxAllowedCount = 1;
-      // smallest count > maxAccessesPerTime
+      // largest count <= maxAccessesPerTime (0 if none observed)
+      int maxAllowedCount = 0;
+      // smallest count > maxAccessesPerTime (Integer.MAX_VALUE if none observed)
       int minDisallowedCount = Integer.MAX_VALUE;
       int localMAPT = maxAccessesPerTime;
       int totalEntries;
@@ -121,9 +123,8 @@ final class DoSTracker {
           if (loadAvg >= 0.0) {
             int cores = mxBean.getAvailableProcessors();
             double loadRatio = loadAvg / cores;
-            int newMaxAccessesPerTime = loadRatio > maxLoad ?
-                Math.min(maxAllowedCount, Math.max(1, maxAccessesPerTime - 1)) :
-                Math.max(minDisallowedCount, maxAccessesPerTime);
+            int newMaxAccessesPerTime = computeNewMaxAccessesPerTime(
+                maxAccessesPerTime, initialMaxAccessesPerTime, maxAllowedCount, minDisallowedCount, loadRatio, maxLoad);
             log.info(name + ": Load ratio: " + loadRatio +
                 " (" + loadAvg + '/' + cores + ") vs " + maxLoad +
                 " ; new maxAccessesPerTime: " + newMaxAccessesPerTime);
@@ -133,6 +134,26 @@ final class DoSTracker {
       }
     }
 
+  }
+
+  static int computeNewMaxAccessesPerTime(int currentMax,
+                                          int configuredMax,
+                                          int maxAllowedCount,
+                                          int minDisallowedCount,
+                                          double loadRatio,
+                                          double maxLoad) {
+    int minLimit = Math.max(1, configuredMax / 10);
+    if (loadRatio > maxLoad) {
+      int steppedDown = Math.max(minLimit, currentMax - 1);
+      if (maxAllowedCount > 0) {
+        return Math.max(minLimit, Math.min(maxAllowedCount, steppedDown));
+      }
+      return steppedDown;
+    }
+    if (minDisallowedCount < Integer.MAX_VALUE) {
+      return Math.min(configuredMax, Math.max(minDisallowedCount, currentMax));
+    }
+    return configuredMax;
   }
 
 }
