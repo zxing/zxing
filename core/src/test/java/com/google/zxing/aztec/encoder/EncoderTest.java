@@ -290,6 +290,9 @@ public final class EncoderTest extends Assert {
 
   @Test
   public void testHighLevelEncode() throws FormatException {
+    testHighLevelEncodeString("A\"B",
+        // 'A'  P/S   '"'   'B'
+        "...X. ..... ..XXX ...XX");
     testHighLevelEncodeString("A. b.",
         // 'A'  P/S   '. ' L/L    b    D/L    '.'
         "...X. ..... ...XX XXX.. ...XX XXXX. XX.X");

@@ -71,6 +71,14 @@ public final class DecoderTest extends Assert {
   }
 
   @Test
+  public void testHighLevelDecodeTruncatedFLGn() throws FormatException {
+    // P/S FLG(n) 2 followed by only 5 trailing bits (fewer than 4 * 2 = 8 bits required)
+    testHighLevelDecodeString("", "..... ..... .X. ...X.");
+    // Same after valid preceding text
+    testHighLevelDecodeString("A", "...X. ..... ..... .X. ...X.");
+  }
+
+  @Test
   public void testDecodeNoDataCodewords() {
     // a detector result claiming zero (or negative) data codewords must fail as FormatException,
     // not IllegalArgumentException / NegativeArraySizeException out of the Reed-Solomon step
