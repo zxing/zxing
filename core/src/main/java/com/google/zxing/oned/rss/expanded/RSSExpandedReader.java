@@ -226,7 +226,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       int addSize = row.getPairs().size();
 
       if (isValidSequence(this.pairs, false)) {
-        if (checkChecksum()) {
+        if (checkChecksum() && isValidSequence(this.pairs, true)) {
           return this.pairs;
         }
         collectedRows.add(row);
@@ -816,7 +816,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       if (decrementEven) {
         throw NotFoundException.getNotFoundInstance();
       }
-      increment(this.getEvenCounts(), this.getOddRoundingErrors());
+      increment(this.getEvenCounts(), this.getEvenRoundingErrors());
     }
     if (decrementEven) {
       decrement(this.getEvenCounts(), this.getEvenRoundingErrors());
