@@ -279,6 +279,9 @@ public final class Encoder {
   }
 
   static boolean isOnlyDoubleByteKanji(String content) {
+    if (StringUtils.SHIFT_JIS_CHARSET == null) {
+      return false;
+    }
     byte[] bytes = content.getBytes(StringUtils.SHIFT_JIS_CHARSET);
     int length = bytes.length;
     if (length % 2 != 0) {
