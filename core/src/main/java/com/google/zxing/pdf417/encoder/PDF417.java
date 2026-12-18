@@ -532,7 +532,7 @@ public final class PDF417 {
     minCols = 2;
     maxCols = 30;
     maxRows = 30;
-    minRows = 2;
+    minRows = 3;
   }
 
   public BarcodeMatrix getBarcodeMatrix() {

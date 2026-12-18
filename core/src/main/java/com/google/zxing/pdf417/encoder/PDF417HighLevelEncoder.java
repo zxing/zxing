@@ -176,7 +176,13 @@ final class PDF417HighLevelEncoder {
     }
     
     if (Compaction.TEXT == compaction) {
-      checkCharset(msg, 127, "Consider specifying Compaction.AUTO instead of Compaction.TEXT");
+      for (int i = 0; i < msg.length(); i++) {
+        char ch = msg.charAt(i);
+        if (!isText(ch)) {
+          throw new WriterException("Non-encodable character detected: " + ch + " (Unicode: " +
+              (int) ch + ") at position #" + i + " - Consider specifying Compaction.AUTO instead of Compaction.TEXT");
+        }
+      }
     }
 
     if (encoding == null && !autoECI) {

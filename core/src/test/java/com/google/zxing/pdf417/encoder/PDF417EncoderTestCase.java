@@ -151,6 +151,22 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test
+  public void testEncodeTextRejectsControlChars() throws Exception {
+    // Tab, LF, CR, and printable ASCII 32..126 are valid in PDF417 Text Compaction
+    PDF417HighLevelEncoder.encodeHighLevel("\t\n\r ~", Compaction.TEXT, StandardCharsets.UTF_8, false);
+
+    for (String bad : new String[] { "\u0000A", "A\u0000", "\u0007", "\u007f" }) {
+      try {
+        PDF417HighLevelEncoder.encodeHighLevel(bad, Compaction.TEXT, StandardCharsets.UTF_8, false);
+        fail("Expected WriterException for control char input");
+      } catch (WriterException expected) {
+        assertTrue(expected.getMessage().contains("Compaction.TEXT"));
+        assertTrue(expected.getMessage().contains("Compaction.AUTO"));
+      }
+    }
+  }
+
+  @Test
   public void testEncodeNumeric() throws Exception {
     String encoded = PDF417HighLevelEncoder.encodeHighLevel(
         "1234", Compaction.NUMERIC, StandardCharsets.UTF_8, false);
