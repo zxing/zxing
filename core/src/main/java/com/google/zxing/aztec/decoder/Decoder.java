@@ -173,6 +173,7 @@ public final class Decoder {
               // ECI is decimal integer encoded as 1-6 codes in DIGIT mode
               int eci = 0;
               if (endIndex - index < 4 * n) {
+                index = endIndex; // Force outer loop to exit
                 break;
               }
               while (n-- > 0) {
