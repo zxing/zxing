@@ -340,8 +340,10 @@ public class Code128WriterTestCase extends Assert {
       try {
         writer.encode(bad, BarcodeFormat.CODE_128, 0, 0, hints);
         fail("Expected IllegalArgumentException for " + bad);
+      } catch (NumberFormatException unexpected) {
+        fail("Should not leak NumberFormatException");
       } catch (IllegalArgumentException expected) {
-        assertFalse("Should not leak NumberFormatException", expected instanceof NumberFormatException);
+        // expected
       }
     }
   }
