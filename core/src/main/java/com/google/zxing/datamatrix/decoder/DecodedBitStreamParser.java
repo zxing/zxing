@@ -296,6 +296,9 @@ final class DecodedBitStreamParser {
             }
             break;
           case 1:
+            if (cValue >= 32) {
+              throw FormatException.getFormatInstance();
+            }
             if (upperShift) {
               result.append((char) (cValue + 128));
               upperShift = false;
@@ -329,6 +332,9 @@ final class DecodedBitStreamParser {
             shift = 0;
             break;
           case 3:
+            if (cValue >= 32) {
+              throw FormatException.getFormatInstance();
+            }
             if (upperShift) {
               result.append((char) (cValue + 224));
               upperShift = false;
@@ -387,6 +393,9 @@ final class DecodedBitStreamParser {
             }
             break;
           case 1:
+            if (cValue >= 32) {
+              throw FormatException.getFormatInstance();
+            }
             if (upperShift) {
               result.append((char) (cValue + 128));
               upperShift = false;
@@ -491,8 +500,11 @@ final class DecodedBitStreamParser {
     } while (bits.available() > 0);
   }
 
-  private static void parseTwoBytes(int firstByte, int secondByte, int[] result) {
+  private static void parseTwoBytes(int firstByte, int secondByte, int[] result) throws FormatException {
     int fullBitValue = (firstByte << 8) + secondByte - 1;
+    if (fullBitValue < 0 || fullBitValue >= 64000) {
+      throw FormatException.getFormatInstance();
+    }
     int temp = fullBitValue / 1600;
     result[0] = temp;
     fullBitValue -= temp * 1600;

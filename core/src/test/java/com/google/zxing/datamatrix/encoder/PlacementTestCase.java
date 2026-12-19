@@ -52,6 +52,26 @@ public final class PlacementTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testDmreRowWrapPlacement() {
+    // DMRE 26x40 (mapping 36x24) and 26x48 (mapping 44x24) wrap row >= numrows in DefaultPlacement.module()
+    int[][] dmreMappingDims = {{36, 24}, {44, 24}};
+    for (int[] dims : dmreMappingDims) {
+      int numcols = dims[0];
+      int numrows = dims[1];
+      int totalCodewords = (numcols * numrows) / 8;
+      StringBuilder codewords = new StringBuilder(totalCodewords);
+      for (int i = 0; i < totalCodewords; i++) {
+        codewords.append((char) ((i * 37 + 1) & 0xFF));
+      }
+      DefaultPlacement placement = new DefaultPlacement(codewords, numcols, numrows);
+      placement.place();
+      for (byte bit : placement.getBits()) {
+        assertTrue("All mapping matrix bits should be assigned", bit == 0 || bit == 1);
+      }
+    }
+  }
+
   private static String unvisualize(CharSequence visualized) {
     StringBuilder sb = new StringBuilder();
     for (String token : SPACE.split(visualized)) {

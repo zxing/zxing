@@ -260,6 +260,34 @@ public final class DecodedBitStreamParserTestCase extends Assert {
     assertEquals(1, nonGs1.getSymbologyModifier());
   }
 
+  @Test
+  public void testInvalidTwoByteAndShiftValuesRejected() {
+    byte[][] invalidCases = {
+        // C40 (230) with (0, 0) -> fullBitValue = -1
+        {(byte) 230, 0, 0},
+        // Text (239) with (0, 0) -> fullBitValue = -1
+        {(byte) 239, 0, 0},
+        // X12 (238) with (0, 0) -> fullBitValue = -1
+        {(byte) 238, 0, 0},
+        // C40 with Shift 1 (0) followed by (255, 255) -> fullBitValue >= 64000 (cValue = 40)
+        {(byte) 230, 0, (byte) 41, (byte) 255, (byte) 255},
+        // C40 Shift 1 with cValue = 32 (valid range is 0..31): 1600*0 + 40*32 + 3 + 1 = 1284 = (5, 4)
+        {(byte) 230, 5, 4},
+        // C40 Shift 3 with cValue = 35 (valid range is 0..31): 1600*2 + 40*35 + 3 + 1 = 4604 = (17, 252)
+        {(byte) 230, 17, (byte) 252},
+        // Text Shift 1 with cValue = 32 (valid range is 0..31): (5, 4)
+        {(byte) 239, 5, 4}
+    };
+    for (byte[] bytes : invalidCases) {
+      try {
+        DecodedBitStreamParser.decode(bytes);
+        fail("Expected FormatException for malformed C40/Text/X12 codewords");
+      } catch (FormatException expected) {
+        // expected
+      }
+    }
+  }
+
   private static byte randomize255State(int value, int codewordPosition) {
     int pseudoRandomNumber = ((149 * codewordPosition) % 255) + 1;
     int tempVariable = value + pseudoRandomNumber;

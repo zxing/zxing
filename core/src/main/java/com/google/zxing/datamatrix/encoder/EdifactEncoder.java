@@ -66,14 +66,16 @@ final class EdifactEncoder implements Encoder {
         //Only an unlatch at the end
         context.updateSymbolInfo();
         int available = context.getSymbolInfo().getDataCapacity() - context.getCodewordCount();
-        int remaining = context.getRemainingCharacters();
+        int remainingCodewords = getRemainingAsciiCodewordCount(context);
         // The following two lines are a hack inspired by the 'fix' from https://sourceforge.net/p/barcode4j/svn/221/
-        if (remaining > available) {
-          context.updateSymbolInfo(context.getCodewordCount() + 1);
-          available = context.getSymbolInfo().getDataCapacity() - context.getCodewordCount();
-        }
-        if (remaining <= available && available <= 2) {
-          return; //No unlatch
+        if (remainingCodewords <= 2) {
+          if (remainingCodewords > available) {
+            context.updateSymbolInfo(context.getCodewordCount() + remainingCodewords);
+            available = context.getSymbolInfo().getDataCapacity() - context.getCodewordCount();
+          }
+          if (remainingCodewords <= available && available <= 2) {
+            return; //No unlatch
+          }
         }
       }
 
@@ -104,6 +106,29 @@ final class EdifactEncoder implements Encoder {
     } finally {
       context.signalEncoderChange(HighLevelEncoder.ASCII_ENCODATION);
     }
+  }
+
+  private static int getRemainingAsciiCodewordCount(EncoderContext context) {
+    int remaining = context.getRemainingCharacters();
+    String msg = context.getMessage();
+    int end = context.pos + remaining;
+    int codewords = 0;
+    int i = context.pos;
+    while (i < end && codewords <= 2) {
+      if (i + 1 < end &&
+          HighLevelEncoder.isDigit(msg.charAt(i)) &&
+          HighLevelEncoder.isDigit(msg.charAt(i + 1))) {
+        codewords++;
+        i += 2;
+      } else if (HighLevelEncoder.isExtendedASCII(msg.charAt(i))) {
+        codewords += 2;
+        i++;
+      } else {
+        codewords++;
+        i++;
+      }
+    }
+    return codewords;
   }
 
   private static void encodeChar(char c, StringBuilder sb) {
