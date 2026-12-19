@@ -43,7 +43,7 @@ public final class VCardResultParser extends ResultParser {
   private static final Pattern VCARD_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([,;\\\\nN])|;+");
   private static final Pattern EQUALS = Pattern.compile("=");
   private static final Pattern SEMICOLON = Pattern.compile(";");
-  private static final Pattern UNESCAPED_SEMICOLONS = Pattern.compile("(?<!\\\\);+");
+  private static final Pattern QP_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([;\\\\])|;+");
   private static final Pattern COMMA = Pattern.compile(",");
   private static final Pattern SEMICOLON_OR_COMMA = Pattern.compile("[;,]");
 
@@ -108,12 +108,13 @@ public final class VCardResultParser extends ResultParser {
     int i = 0;
     int max = rawText.length();
 
+    // At start or after newline, match prefix, followed by optional metadata
+    // (led by ;) ultimately ending in colon
+    Matcher matcher = Pattern.compile("(?:^|\n)" + prefix + "(?:;([^:\r\n]*))?:",
+                                      Pattern.CASE_INSENSITIVE).matcher(rawText);
+
     while (i < max) {
 
-      // At start or after newline, match prefix, followed by optional metadata 
-      // (led by ;) ultimately ending in colon
-      Matcher matcher = Pattern.compile("(?:^|\n)" + prefix + "(?:;([^:]*))?:",
-                                        Pattern.CASE_INSENSITIVE).matcher(rawText);
       if (i > 0) {
         i--; // Find from i-1 not i since looking at the preceding character
       }
@@ -156,8 +157,8 @@ public final class VCardResultParser extends ResultParser {
              rawText.charAt(i + 1) == '\t')) {
           i += 2; // Skip \n and continutation whitespace
         } else if (quotedPrintable &&             // If preceded by = in quoted printable
-                   ((i >= 1 && rawText.charAt(i - 1) == '=') || // this is a continuation
-                    (i >= 2 && rawText.charAt(i - 2) == '='))) {
+                   ((i > matchStart && rawText.charAt(i - 1) == '=') || // this is a continuation
+                    (i > matchStart + 1 && rawText.charAt(i - 1) == '\r' && rawText.charAt(i - 2) == '='))) {
           i++; // Skip \n
         } else {
           break;
@@ -182,22 +183,27 @@ public final class VCardResultParser extends ResultParser {
         if (quotedPrintable) {
           element = decodeQuotedPrintable(element, quotedPrintableCharset);
           if (parseFieldDivider) {
-            element = UNESCAPED_SEMICOLONS.matcher(element).replaceAll("\n").trim();
+            element = unescape(element, QP_ESCAPES_OR_SEMICOLONS).trim();
           }
         } else {
           element = CR_LF_SPACE_TAB.matcher(element).replaceAll("");
           if (parseFieldDivider) {
-            element = unescape(element, true).trim();
+            element = unescape(element, VCARD_ESCAPES_OR_SEMICOLONS).trim();
           } else {
-            element = unescape(element, false);
+            element = unescape(element, VCARD_ESCAPES);
           }
         }
         // Only handle VALUE=uri specially
-        if ("uri".equals(valueType)) {
+        if ("uri".equalsIgnoreCase(valueType) &&
+            !"URL".equalsIgnoreCase(prefix.toString()) &&
+            !"IMPP".equalsIgnoreCase(prefix.toString())) {
           // Don't actually support dereferencing URIs, but use scheme-specific part not URI
-          // as value, to support tel: and mailto:
+          // as value, to support opaque URIs like tel:, mailto:, and geo:
           try {
-            element = URI.create(element).getSchemeSpecificPart();
+            URI uri = URI.create(element);
+            if (uri.isOpaque()) {
+              element = uri.getSchemeSpecificPart();
+            }
           } catch (IllegalArgumentException iae) {
             // ignore
           }
@@ -222,8 +228,7 @@ public final class VCardResultParser extends ResultParser {
 
   // Decode escapes (and ";" field dividers when requested) in one pass, so that an escaped backslash
   // followed by "n" or ";" is not misread
-  private static String unescape(String value, boolean parseFieldDivider) {
-    Pattern pattern = parseFieldDivider ? VCARD_ESCAPES_OR_SEMICOLONS : VCARD_ESCAPES;
+  private static String unescape(String value, Pattern pattern) {
     Matcher matcher = pattern.matcher(value);
     if (!matcher.find()) {
       return value;

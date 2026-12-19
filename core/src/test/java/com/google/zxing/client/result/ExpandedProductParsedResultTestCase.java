@@ -92,6 +92,29 @@ public final class ExpandedProductParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testEmptyAIRejectedAndPreservedInValue() {
+    ExpandedProductResultParser parser = new ExpandedProductResultParser();
+    assertNull(parser.parse(new Result("()123", null, null, BarcodeFormat.RSS_EXPANDED)));
+
+    ExpandedProductParsedResult withParens = parse("(10)ABC()DEF");
+    assertNotNull(withParens);
+    assertEquals("ABC()DEF", withParens.getLotNumber());
+    assertTrue(withParens.getUncommonAIs().isEmpty());
+  }
+
+  @Test(timeout = 5000L)
+  public void testNoQuadraticParsingOnOpenParens() {
+    StringBuilder sb = new StringBuilder(100004);
+    sb.append("(10)");
+    for (int i = 0; i < 100000; i++) {
+      sb.append('(');
+    }
+    ExpandedProductParsedResult parsed = parse(sb.toString());
+    assertNotNull(parsed);
+    assertEquals(100000, parsed.getLotNumber().length());
+  }
+
+  @Test
   public void testPriceWithAnyDecimalPosition() {
     // GS1 defines 392n and 393n for n = 0..9, the last digit being the implied decimal position
     for (int n = 0; n <= 9; n++) {

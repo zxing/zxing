@@ -34,8 +34,8 @@ public final class AddressBookAUResultParser extends ResultParser {
   @Override
   public AddressBookParsedResult parse(Result result) {
     String rawText = getMassagedText(result);
-    // MEMORY is mandatory; seems like a decent indicator, as does end-of-record separator CR/LF
-    if (!rawText.contains("MEMORY") || !rawText.contains("\r\n")) {
+    // MEMORY: is mandatory; seems like a decent indicator, as does end-of-record separator CR/LF
+    if ((!rawText.startsWith("MEMORY:") && !rawText.contains("\r\nMEMORY:")) || !rawText.contains("\r\n")) {
       return null;
     }
 

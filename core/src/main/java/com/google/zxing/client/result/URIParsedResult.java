@@ -86,11 +86,15 @@ public final class URIParsedResult extends ParsedResult {
 
   private static boolean isColonFollowedByPortNumber(String uri, int protocolEnd) {
     int start = protocolEnd + 1;
-    int nextSlash = uri.indexOf('/', start);
-    if (nextSlash < 0) {
-      nextSlash = uri.length();
+    int nextDelimiter = uri.length();
+    for (int i = start; i < uri.length(); i++) {
+      char c = uri.charAt(i);
+      if (c == '/' || c == '?' || c == '#') {
+        nextDelimiter = i;
+        break;
+      }
     }
-    return ResultParser.isSubstringOfDigits(uri, start, nextSlash - start);
+    return ResultParser.isSubstringOfDigits(uri, start, nextDelimiter - start);
   }
 
 

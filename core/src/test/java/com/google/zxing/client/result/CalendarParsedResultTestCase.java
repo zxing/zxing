@@ -253,6 +253,61 @@ public final class CalendarParsedResultTestCase extends Assert {
            null, null, null, "20111110T000000Z", "20111110T000000Z");
   }
 
+  @Test
+  public void testVTimezoneAndValarmScopedOut() {
+    doTest("BEGIN:VCALENDAR\r\n" +
+           "BEGIN:VTIMEZONE\r\n" +
+           "TZID:America/New_York\r\n" +
+           "BEGIN:DAYLIGHT\r\n" +
+           "DTSTART:19700308T020000\r\n" +
+           "END:DAYLIGHT\r\n" +
+           "END:VTIMEZONE\r\n" +
+           "BEGIN:VEVENT\r\n" +
+           "BEGIN:VALARM\r\n" +
+           "SUMMARY:Alarm Summary\r\n" +
+           "DESCRIPTION:Alarm Desc\r\n" +
+           "DURATION:PT15M\r\n" +
+           "END:VALARM\r\n" +
+           "SUMMARY:Real Event\r\n" +
+           "DESCRIPTION:Real Desc\r\n" +
+           "DTSTART:20200504T120000Z\r\n" +
+           "DURATION:P1D\r\n" +
+           "END:VEVENT\r\n" +
+           "END:VCALENDAR",
+           "Real Desc", "Real Event", null, "20200504T120000Z", "20200505T120000Z");
+  }
+
+  @Test
+  public void testOutOfRangeAndNonFiniteGeoRejected() {
+    for (String geo : new String[] {"91.0;0.0", "-91.0;0.0", "0.0;181.0", "0.0;-181.0", "NaN;0.0", "0.0;Infinity"}) {
+      Result fakeResult = new Result(
+          "BEGIN:VEVENT\r\nDTSTART:20200504T120000Z\r\nGEO:" + geo + "\r\nEND:VEVENT",
+          null, null, BarcodeFormat.QR_CODE);
+      assertSame("Expected TEXT fallback for GEO:" + geo,
+          ParsedResultType.TEXT, ResultParser.parseResult(fakeResult).getType());
+    }
+  }
+
+  @Test
+  public void testAllDayDurationAndInvalidDurations() {
+    CalendarParsedResult wholeDay = new CalendarParsedResult(
+        null, "20200101", null, "P1D", null, null, null, null, Double.NaN, Double.NaN);
+    assertTrue(wholeDay.isStartAllDay());
+    assertTrue(wholeDay.isEndAllDay());
+
+    CalendarParsedResult subDay = new CalendarParsedResult(
+        null, "20200101", null, "PT12H", null, null, null, null, Double.NaN, Double.NaN);
+    assertTrue(subDay.isStartAllDay());
+    assertFalse(subDay.isEndAllDay());
+
+    // Empty "P", "PT", trailing "P1DT", and overflowing field values must be treated as invalid (-1 end)
+    for (String badDuration : new String[] {"P", "PT", "P1DT", "P9999999999D"}) {
+      CalendarParsedResult res = new CalendarParsedResult(
+          null, "20200101T120000Z", null, badDuration, null, null, null, null, Double.NaN, Double.NaN);
+      assertEquals("Expected no end timestamp for invalid duration " + badDuration, -1L, res.getEndTimestamp());
+    }
+  }
+
   private static void doTest(String contents,
                              String description,
                              String summary,

@@ -137,9 +137,43 @@ public final class AddressBookParsedResultTestCase extends Assert {
     doTest("BEGIN:VCARD\r\nTEL;VALUE=uri:tel:+1-555-555-1212\r\nEND:VCARD",
         null, null, null, null, null, new String[] { "+1-555-555-1212" }, new String[] { null },
         null, null, null, null);
+    doTest("BEGIN:VCARD\r\nTEL;VALUE=URI:tel:+1-555-555-1212\r\nEMAIL;VALUE=URI:mailto:a@example.com\r\n" +
+           "URL;VALUE=uri:https://example.com\r\nURL;VALUE=URI:http://example.org/p\r\nEND:VCARD",
+        null, null, null, null, new String[] { "a@example.com" },
+        new String[] { "+1-555-555-1212" }, new String[] { null },
+        null, new String[] { "https://example.com", "http://example.org/p" }, null, null);
 
     doTest("BEGIN:VCARD\r\nN;VALUE=text:Owen;Sean\r\nEND:VCARD",
         null, new String[] {"Sean Owen"}, null, null, null, null, null, null, null, null, null);
+  }
+
+  @Test
+  public void testVCardQuotedPrintableEscapesAndContinuations() {
+    // QP ADR/ORG: escaped backslash before semicolon and escaped semicolon
+    doTest("BEGIN:VCARD\r\nADR;ENCODING=QUOTED-PRINTABLE:;;foo\\\\;bar;;;\r\n" +
+           "ORG;ENCODING=QUOTED-PRINTABLE:123\\;Main;Dept\r\nEND:VCARD",
+           null, null, null, new String[] {"foo\\\nbar"}, null, null, null, "123;Main\nDept", null, null, null);
+
+    // =x\n, =\n\n, and metadata ending in '=' before ':' must not swallow following fields
+    doTest("BEGIN:VCARD\nNOTE;ENCODING=QUOTED-PRINTABLE:a=b\nTEL:555\nEND:VCARD",
+           null, null, null, null, null, new String[] {"555"}, new String[] {null}, null, null, null, "ab");
+    doTest("BEGIN:VCARD\nNOTE;ENCODING=QUOTED-PRINTABLE:foo=\n\nTEL:555\nEND:VCARD",
+           null, null, null, null, null, new String[] {"555"}, new String[] {null}, null, null, null, "foo");
+    doTest("BEGIN:VCARD\nNOTE;ENCODING=QUOTED-PRINTABLE;X=:\nTEL:555\nEND:VCARD",
+           null, null, null, null, null, new String[] {"555"}, new String[] {null}, null, null, null, null);
+
+    // Malformed header without colon must not bleed across newline into next property
+    doTest("BEGIN:VCARD\r\nTEL;HOME\r\nEMAIL:foo@bar.com\r\nEND:VCARD",
+           null, null, null, null, new String[] {"foo@bar.com"}, null, null, null, null, null, null);
+  }
+
+  @Test
+  public void testMemoryWordDoesNotHijackVCardOrText() {
+    doTest("BEGIN:VCARD\r\nFN:Alice\r\nORG:KINGSTON MEMORY\r\nEND:VCARD",
+           null, new String[] {"Alice"}, null, null, null, null, null, "KINGSTON MEMORY", null, null, null);
+    ParsedResult text = ResultParser.parseResult(
+        new Result("IN MEMORY OF\r\nSOMEONE", null, null, BarcodeFormat.QR_CODE));
+    assertSame(ParsedResultType.TEXT, text.getType());
   }
 
   @Test
