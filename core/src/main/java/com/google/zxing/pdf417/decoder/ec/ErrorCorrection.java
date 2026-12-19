@@ -76,20 +76,42 @@ public final class ErrorCorrection {
       return 0;
     }
 
-    if (erasures != null) {
+    int numErasures = 0;
+    ModulusPoly erasureLocator = field.getOne();
+    if (erasures != null && erasures.length > 0) {
+      boolean[] seen = new boolean[received.length];
       for (int erasure : erasures) {
         if (erasure < 0 || erasure >= received.length) {
           throw ChecksumException.getChecksumInstance();
         }
+        if (seen[erasure]) {
+          continue;
+        }
+        seen[erasure] = true;
+        numErasures++;
+        if (numErasures > numECCodewords) {
+          throw ChecksumException.getChecksumInstance();
+        }
+        int b = field.exp(received.length - 1 - erasure);
+        // Add (1 - bx) term
+        ModulusPoly term = new ModulusPoly(field, new int[]{field.subtract(0, b), 1});
+        erasureLocator = erasureLocator.multiply(term);
       }
     }
 
     ModulusPoly syndrome = new ModulusPoly(field, S);
+    if (numErasures > 0) {
+      syndrome = modXPower(syndrome.multiply(erasureLocator), numECCodewords);
+    }
 
-    ModulusPoly[] sigmaOmega =
-        runEuclideanAlgorithm(field.buildMonomial(numECCodewords, 1), syndrome, numECCodewords);
-    ModulusPoly sigma = sigmaOmega[0];
-    ModulusPoly omega = sigmaOmega[1];
+    ModulusPoly[] lambdaOmega =
+        runEuclideanAlgorithm(field.buildMonomial(numECCodewords, 1), syndrome, numECCodewords, numErasures);
+    ModulusPoly lambda = lambdaOmega[0];
+    ModulusPoly omega = lambdaOmega[1];
+    ModulusPoly sigma = numErasures > 0 ? lambda.multiply(erasureLocator) : lambda;
+    if (omega.isZero() || omega.getDegree() >= sigma.getDegree()) {
+      throw ChecksumException.getChecksumInstance();
+    }
 
     int[] errorLocations = findErrorLocations(sigma);
     int[] errorPositions = new int[errorLocations.length];
@@ -102,15 +124,29 @@ public final class ErrorCorrection {
     }
     int[] errorMagnitudes = findErrorMagnitudes(omega, sigma, errorLocations);
 
+    int correctedCount = 0;
     for (int i = 0; i < errorPositions.length; i++) {
-      received[errorPositions[i]] = field.subtract(received[errorPositions[i]], errorMagnitudes[i]);
+      if (errorMagnitudes[i] != 0) {
+        received[errorPositions[i]] = field.subtract(received[errorPositions[i]], errorMagnitudes[i]);
+        correctedCount++;
+      }
     }
-    return errorLocations.length;
+    return correctedCount;
   }
 
-  private ModulusPoly[] runEuclideanAlgorithm(ModulusPoly a, ModulusPoly b, int R)
+  private ModulusPoly modXPower(ModulusPoly poly, int power) {
+    int[] coeffs = poly.getCoefficients();
+    if (coeffs.length <= power) {
+      return poly;
+    }
+    int[] truncated = new int[power];
+    System.arraycopy(coeffs, coeffs.length - power, truncated, 0, power);
+    return new ModulusPoly(field, truncated);
+  }
+
+  private ModulusPoly[] runEuclideanAlgorithm(ModulusPoly a, ModulusPoly b, int R, int numErasures)
       throws ChecksumException {
-    // a is x^R (degree R) and b is the syndrome polynomial (degree < R)
+    // a is x^R (degree R) and b is the (erasure-modified) syndrome polynomial (degree < R)
     if (a.getDegree() < b.getDegree()) {
       throw new IllegalArgumentException();
     }
@@ -120,8 +156,9 @@ public final class ErrorCorrection {
     ModulusPoly tLast = field.getZero();
     ModulusPoly t = field.getOne();
 
-    // Run Euclidean algorithm until r's degree is less than R/2
-    while (!r.isZero() && 2 * r.getDegree() >= R) {
+    // Run Euclidean algorithm until deg(r) < (R + numErasures) / 2
+    int stopThreshold = R + numErasures;
+    while (!r.isZero() && 2 * r.getDegree() >= stopThreshold) {
       ModulusPoly rLastLast = rLast;
       ModulusPoly tLastLast = tLast;
       rLast = r;
@@ -152,12 +189,12 @@ public final class ErrorCorrection {
     }
 
     int inverse = field.inverse(sigmaTildeAtZero);
-    ModulusPoly sigma = t.multiply(inverse);
+    ModulusPoly lambda = t.multiply(inverse);
     ModulusPoly omega = r.multiply(inverse);
-    if (omega.isZero() || omega.getDegree() >= sigma.getDegree()) {
+    if (2 * lambda.getDegree() + numErasures > R) {
       throw ChecksumException.getChecksumInstance();
     }
-    return new ModulusPoly[]{sigma, omega};
+    return new ModulusPoly[]{lambda, omega};
   }
 
   private int[] findErrorLocations(ModulusPoly errorLocator) throws ChecksumException {
