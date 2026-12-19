@@ -286,6 +286,32 @@ public final class DataMatrixWriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testEdifactExtendedAsciiTailRoundTrip() throws Exception {
+    Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+    String[] defaultPayloads = {
+        "!\"#$%&'()*+,\u00E1",
+        "!\"#$%&'()*+,\u00E1a",
+        "!\"#$%&'()*+,\u00E1\u00E2",
+        "!\"#$%&'()*+,a\u00E1",
+        "!\"#$%&'()*+,12",
+        "!\"#$%&'()*+,12a",
+        "!\"#$%&'()*+,1234"
+    };
+    for (String payload : defaultPayloads) {
+      BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0);
+      assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix), pureHints).getText());
+    }
+
+    Map<EncodeHintType,Object> gs1Encode = Collections.singletonMap(EncodeHintType.GS1_FORMAT, Boolean.TRUE);
+    Map<DecodeHintType,Object> gs1Decode = new EnumMap<>(DecodeHintType.class);
+    gs1Decode.put(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+    gs1Decode.put(DecodeHintType.ASSUME_GS1, Boolean.TRUE);
+    String gs1Payload = "!\"#$%&'()*+,\u00E1";
+    BitMatrix gs1Matrix = new DataMatrixWriter().encode(gs1Payload, BarcodeFormat.DATA_MATRIX, 0, 0, gs1Encode);
+    assertEquals("]d2" + gs1Payload, new DataMatrixReader().decode(toBitmap(gs1Matrix), gs1Decode).getText());
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;

@@ -127,6 +127,9 @@ public class DefaultPlacement {
       col += numcols;
       row += 4 - ((numcols + 4) % 8);
     }
+    if (row >= numrows) {
+      row -= numrows;
+    }
     // Note the conversion:
     int v = codewords.charAt(pos);
     v &= 1 << (8 - bit);
