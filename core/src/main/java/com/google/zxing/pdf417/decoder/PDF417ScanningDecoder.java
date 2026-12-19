@@ -472,6 +472,9 @@ public final class PDF417ScanningDecoder {
     int[] moduleBitCount = new int[8];
     int moduleNumber = 0;
     if (leftToRight) {
+      if (imageColumn < minColumn) {
+        return null;
+      }
       boolean lookingForBlack = true;
       while (imageColumn < maxColumn && moduleNumber < moduleBitCount.length) {
         int next = lookingForBlack ? image.getNextUnset(imageColumn, imageRow)
@@ -485,6 +488,9 @@ public final class PDF417ScanningDecoder {
       }
       return moduleNumber == moduleBitCount.length ? moduleBitCount : null;
     }
+    if (imageColumn >= maxColumn) {
+      return null;
+    }
     boolean previousPixelValue = false;
     while (imageColumn >= minColumn && moduleNumber < moduleBitCount.length) {
       if (image.get(imageColumn, imageRow) == previousPixelValue) {
@@ -496,7 +502,7 @@ public final class PDF417ScanningDecoder {
       }
     }
     if (moduleNumber == moduleBitCount.length ||
-        (imageColumn == minColumn && moduleNumber == moduleBitCount.length - 1)) {
+        (imageColumn == minColumn - 1 && moduleNumber == moduleBitCount.length - 1)) {
       return moduleBitCount;
     }
     return null;
@@ -512,16 +518,28 @@ public final class PDF417ScanningDecoder {
                                                boolean leftToRight,
                                                int codewordStartColumn,
                                                int imageRow) {
+    if (codewordStartColumn < minColumn || codewordStartColumn >= maxColumn) {
+      return codewordStartColumn;
+    }
     int correctedStartColumn = codewordStartColumn;
     int increment = leftToRight ? -1 : 1;
     // there should be no black pixels before the start column. If there are, then we need to start earlier.
     for (int i = 0; i < 2; i++) {
-      while ((leftToRight ? correctedStartColumn >= minColumn : correctedStartColumn < maxColumn) &&
+      while (correctedStartColumn >= minColumn &&
+             correctedStartColumn < maxColumn &&
              leftToRight == image.get(correctedStartColumn, imageRow)) {
         if (Math.abs(codewordStartColumn - correctedStartColumn) > CODEWORD_SKEW_SIZE) {
           return codewordStartColumn;
         }
         correctedStartColumn += increment;
+      }
+      if (i == 0) {
+        if (correctedStartColumn < minColumn) {
+          return minColumn;
+        }
+        if (correctedStartColumn >= maxColumn) {
+          return maxColumn - 1;
+        }
       }
       increment = -increment;
       leftToRight = !leftToRight;

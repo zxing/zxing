@@ -16,10 +16,16 @@
 
 package com.google.zxing.pdf417.decoder;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
 import com.google.zxing.FormatException;
+import com.google.zxing.NotFoundException;
+import com.google.zxing.ResultPoint;
 import com.google.zxing.WriterException;
-import com.google.zxing.pdf417.PDF417ResultMetadata;
+import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.DecoderResult;
+import com.google.zxing.pdf417.PDF417ResultMetadata;
+import com.google.zxing.pdf417.PDF417Writer;
 import com.google.zxing.pdf417.encoder.Compaction;
 import com.google.zxing.pdf417.encoder.PDF417HighLevelEncoderTestAdapter;
 
@@ -27,6 +33,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Random;
 
@@ -319,6 +326,16 @@ public class PDF417DecoderTestCase extends Assert {
     performDecodeTest(
         new int[] {12, 927, 4, 901, 200, 200, 200, 200, 200, 927, 7, 207},
         "\u010c\u010c\u010c\u010c\u010c\u042f");
+
+    // Byte compaction 901: <6 bytes, then ECI without redundant 901 re-latch, then 6-byte base-900 block + 1 byte
+    // (0,0,0,0,65) in base-900 is 6 bytes {0,0,0,0,0,65} (all codewords <= 255), plus trailing 66 ('B')
+    performDecodeTest(
+        new int[] {13, 927, 4, 901, 200, 927, 3, 0, 0, 0, 0, 65, 66},
+        "\u010c\u0000\u0000\u0000\u0000\u0000AB");
+    // Same with base-900 codewords > 255: "ABCDEF" = 0x414243444546 -> base-900 [109, 326, 368, 127, 330], + 'G' (71)
+    performDecodeTest(
+        new int[] {13, 927, 4, 901, 200, 927, 3, 109, 326, 368, 127, 330, 71},
+        "\u010cABCDEFG");
 
     // Numeric compaction: ECIs terminate current numeric group and stay in numeric mode
     performDecodeTest(new int[] {8, 902, 1, 200, 927, 26, 1, 201}, "100101");
@@ -723,5 +740,51 @@ public class PDF417DecoderTestCase extends Assert {
       cnt++;
     } while (result.length() < maxWidth - maxWordWidth);
     return result.toString();
+  }
+
+  @Test
+  public void testScanningDecoderEdgeBoundsAndRightToLeftMinColumn() throws Exception {
+    // Left-edge black pixels must not trigger AIOOBE in adjustCodewordStartColumn()
+    BitMatrix allBlack = new BitMatrix(32, 8);
+    allBlack.setRegion(0, 0, 32, 8);
+    try {
+      PDF417ScanningDecoder.decode(
+          allBlack, new ResultPoint(0, 0), new ResultPoint(0, 7), null, null, 17, 17);
+      fail("Expected NotFoundException");
+    } catch (NotFoundException expected) {
+      // expected
+    }
+
+    // Right-edge white pixels must not trigger AIOOBE in adjustCodewordStartColumn()
+    BitMatrix allWhite = new BitMatrix(32, 8);
+    try {
+      PDF417ScanningDecoder.decode(
+          allWhite, null, null, new ResultPoint(31, 0), new ResultPoint(31, 7), 17, 17);
+      fail("Expected NotFoundException");
+    } catch (NotFoundException expected) {
+      // expected
+    }
+
+    // Right-to-left scan whose leftmost bar touches minColumn = 0 (missing start pattern)
+    BitMatrix full = new PDF417Writer().encode(
+        "Hello PDF417", BarcodeFormat.PDF_417, 0, 0,
+        Collections.singletonMap(EncodeHintType.MARGIN, 0));
+    int cropLeft = 17; // strip the 17-module start pattern so left row indicator starts at x = 0
+    int croppedWidth = full.getWidth() - cropLeft;
+    BitMatrix cropped = new BitMatrix(croppedWidth, full.getHeight());
+    for (int y = 0; y < full.getHeight(); y++) {
+      for (int x = 0; x < croppedWidth; x++) {
+        if (full.get(x + cropLeft, y)) {
+          cropped.set(x, y);
+        }
+      }
+    }
+    int stopStartX = croppedWidth - 18;
+    DecoderResult decoded = PDF417ScanningDecoder.decode(
+        cropped, null, null,
+        new ResultPoint(stopStartX, 0),
+        new ResultPoint(stopStartX, full.getHeight() - 1),
+        17, 17);
+    assertEquals("Hello PDF417", decoded.getText());
   }
 }

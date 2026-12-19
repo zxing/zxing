@@ -686,6 +686,7 @@ final class DecodedBitStreamParser {
               result.append((byte) code);
             } else if (isECI(code)) {
               codeIndex = processECI(code, codewords, codeIndex, result);
+              break;
             } else {
               codeIndex--;
               end = true;

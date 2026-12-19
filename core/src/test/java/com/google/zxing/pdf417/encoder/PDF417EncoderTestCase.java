@@ -171,6 +171,25 @@ public final class PDF417EncoderTestCase extends Assert {
     String encoded = PDF417HighLevelEncoder.encodeHighLevel(
         "1234", Compaction.NUMERIC, StandardCharsets.UTF_8, false);
     assertEquals("\u039f\u001A\u0386\f\u01b2", encoded);
+
+    // autoECI=true with UTF-8 and UTF-16BE must not crash on leading ECI or multi-byte code units
+    String autoUtf8 = PDF417HighLevelEncoder.encodeHighLevel(
+        "1234", Compaction.NUMERIC, StandardCharsets.UTF_8, true);
+    String autoUtf16 = PDF417HighLevelEncoder.encodeHighLevel(
+        "1234", Compaction.NUMERIC, StandardCharsets.UTF_16BE, true);
+    assertEquals("\u0386\f\u01b2", autoUtf8);
+    assertEquals("\u0386\f\u01b2", autoUtf16);
+
+    // Non-ASCII digits and non-digit characters must be rejected with WriterException
+    for (String bad : new String[] { "123A", "-123", "12 34", "\u0661\u0662" }) {
+      try {
+        PDF417HighLevelEncoder.encodeHighLevel(bad, Compaction.NUMERIC, StandardCharsets.UTF_8, false);
+        fail("Expected WriterException for non-ASCII-digit input: " + bad);
+      } catch (WriterException expected) {
+        assertTrue(expected.getMessage().contains("Compaction.NUMERIC"));
+        assertTrue(expected.getMessage().contains("Compaction.AUTO"));
+      }
+    }
   }
 
   @Test
@@ -196,6 +215,39 @@ public final class PDF417EncoderTestCase extends Assert {
     testDimensions(input, new Dimensions(5,  30,  7,  7));
     testDimensions(input, new Dimensions(12, 12,  1, 17));
     testDimensions(input, new Dimensions(1,  30,  7,  7));
+  }
+
+  @Test
+  public void testMaxCodewordsAndOversizedDimensionsRejected() throws Exception {
+    // Caller-supplied dimensions exceeding 928 codewords must throw WriterException (not AIOOBE)
+    try {
+      generatePDF417BitMatrix("A", 371, null, new Dimensions(30, 30, 32, 32));
+      fail("Expected WriterException for cols * rows > 928");
+    } catch (WriterException expected) {
+      // expected
+    }
+
+    // 929 total codewords (source + EC + SLD = 929 > 928) must be rejected
+    PDF417 pdf417 = new PDF417();
+    pdf417.setDimensions(30, 1, 90, 3);
+    pdf417.setCompaction(Compaction.BYTE);
+    // 1 latch + 925 single-byte/base-900 codewords: 1110 bytes -> 1 + (1110/6)*5 = 926 source codewords
+    // + 2 EC (level 0) + 1 SLD = 929 total codewords
+    StringBuilder tooBig = new StringBuilder(1110);
+    for (int i = 0; i < 1110; i++) {
+      tooBig.append('A');
+    }
+    try {
+      pdf417.generateBarcodeLogic(tooBig.toString(), 0);
+      fail("Expected WriterException for 929 total codewords");
+    } catch (WriterException expected) {
+      // expected
+    }
+
+    // determineDimensions must skip candidates with cols * rows > 928 and select a valid <= 928 fit
+    int[] dims = PDF417.determineDimensions(1, 20, 3, 90, 920, 4);
+    assertTrue(dims[0] * dims[1] <= 928);
+    assertTrue(dims[0] * dims[1] >= 925);
   }
 
   public static void testDimensions(String input, Dimensions dimensions) throws Exception {

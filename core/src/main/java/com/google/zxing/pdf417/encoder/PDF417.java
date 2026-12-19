@@ -21,6 +21,7 @@
 package com.google.zxing.pdf417.encoder;
 
 import com.google.zxing.WriterException;
+import com.google.zxing.pdf417.PDF417Common;
 
 import java.nio.charset.Charset;
 
@@ -659,19 +660,25 @@ public final class PDF417 {
     String highLevel = PDF417HighLevelEncoder.encodeHighLevel(msg, compaction, encoding, autoECI);
     int sourceCodeWords = highLevel.length();
 
-    int[] dimension = determineDimensions(minCols, maxCols, minRows, maxRows, 
+    if (sourceCodeWords + errorCorrectionCodeWords + 1 > PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
+      throw new WriterException(
+          "Encoded message contains too many code words, message too big (" + msg.length() + " bytes)");
+    }
+
+    int[] dimension = determineDimensions(minCols, maxCols, minRows, maxRows,
         sourceCodeWords, errorCorrectionCodeWords);
 
     int cols = dimension[0];
     int rows = dimension[1];
 
-    int pad = getNumberOfPadCodewords(sourceCodeWords, errorCorrectionCodeWords, cols, rows);
-
-    //2. step: construct data codewords
-    if (sourceCodeWords + errorCorrectionCodeWords + 1 > 929) { // +1 for symbol length CW
+    if ((long) cols * rows > PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
       throw new WriterException(
           "Encoded message contains too many code words, message too big (" + msg.length() + " bytes)");
     }
+
+    int pad = getNumberOfPadCodewords(sourceCodeWords, errorCorrectionCodeWords, cols, rows);
+
+    //2. step: construct data codewords
     int n = sourceCodeWords + pad + 1;
     StringBuilder sb = new StringBuilder(n);
     sb.append((char) n);
@@ -710,15 +717,20 @@ public final class PDF417 {
     int currentCol = minCols;
 
     for (int cols = minCols; cols <= maxCols; cols++) {
+      if (cols > 30) {
+        break;
+      }
       currentCol = cols;
-      
+
       int rows = calculateNumberOfRows(sourceCodeWords, errorCorrectionCodeWords, cols);
 
       if (rows < minRows) {
         break;
       }
 
-      if (rows > maxRows) {
+      if (rows > maxRows ||
+          rows > PDF417Common.MAX_ROWS_IN_BARCODE ||
+          (long) cols * rows > PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
         continue;
       }
 
@@ -736,7 +748,10 @@ public final class PDF417 {
     // Handle case when min values were larger than necessary
     if (dimension == null) {
       int rows = calculateNumberOfRows(sourceCodeWords, errorCorrectionCodeWords, currentCol);
-      if (rows < minRows) {
+      if (rows < minRows &&
+          minCols <= 30 &&
+          minRows <= PDF417Common.MAX_ROWS_IN_BARCODE &&
+          (long) minCols * minRows <= PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
         dimension = new int[]{minCols, minRows};
       }
     }
