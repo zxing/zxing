@@ -230,6 +230,7 @@ public final class DataMatrixWriterTestCase extends Assert {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testLargestSymbolRoundTrip() throws Exception {
     // The 144x144 symbol is the only size whose interleaved blocks have unequal
     // data lengths (eight blocks of 156 codewords and two of 155), and its error

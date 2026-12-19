@@ -45,10 +45,10 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Set up JDK 21
+    - name: Set up JDK 25
       uses: actions/setup-java@v6.3.0
       with:
-        java-version: '21'
+        java-version: '25'
         distribution: 'temurin'
         cache: 'maven'
 

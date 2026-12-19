@@ -424,32 +424,32 @@
           <configuration>
             <consoleOutput>true</consoleOutput>
             <ignoreErrors>true</ignoreErrors>
-            <excludes>
-              <exclude>.reuse/*</exclude>
-              <exclude>**/.*</exclude>
-              <exclude>**/.settings/**</exclude>
-              <exclude>**/*.iml</exclude>
-              <exclude>**/*.md</exclude>
-              <exclude>**/*.textile</exclude>
-              <exclude>**/*.txt</exclude>
-              <exclude>**/*.html</exclude>
-              <exclude>**/*.js</exclude>
-              <exclude>**/*.css</exclude>
-              <exclude>**/*.properties</exclude>
-              <exclude>**/*.cfg</exclude>
-              <exclude>**/*.config</exclude>
-              <exclude>**/*.yml</exclude>
-              <exclude>**/*.yaml</exclude>
-              <exclude>**/gen/**</exclude>
-              <exclude>**/resources/**</exclude>
-              <exclude>**/symbolMaps/**</exclude>
-              <exclude>**/target/**</exclude>
-              <exclude>**/dependency-reduced-pom.xml</exclude>
-              <exclude>docs/</exclude>
-              <exclude>private/**</exclude>
-              <exclude>CHANGES</exclude>
-              <excludeSubProjects>false</excludeSubProjects>
-            </excludes>
+            <excludeSubProjects>false</excludeSubProjects>
+            <inputExcludes>
+              <inputExclude>.reuse/*</inputExclude>
+              <inputExclude>**/.*</inputExclude>
+              <inputExclude>**/.settings/**</inputExclude>
+              <inputExclude>**/*.iml</inputExclude>
+              <inputExclude>**/*.md</inputExclude>
+              <inputExclude>**/*.textile</inputExclude>
+              <inputExclude>**/*.txt</inputExclude>
+              <inputExclude>**/*.html</inputExclude>
+              <inputExclude>**/*.js</inputExclude>
+              <inputExclude>**/*.css</inputExclude>
+              <inputExclude>**/*.properties</inputExclude>
+              <inputExclude>**/*.cfg</inputExclude>
+              <inputExclude>**/*.config</inputExclude>
+              <inputExclude>**/*.yml</inputExclude>
+              <inputExclude>**/*.yaml</inputExclude>
+              <inputExclude>**/gen/**</inputExclude>
+              <inputExclude>**/resources/**</inputExclude>
+              <inputExclude>**/symbolMaps/**</inputExclude>
+              <inputExclude>**/target/**</inputExclude>
+              <inputExclude>**/dependency-reduced-pom.xml</inputExclude>
+              <inputExclude>docs/</inputExclude>
+              <inputExclude>private/**</inputExclude>
+              <inputExclude>CHANGES</inputExclude>
+            </inputExcludes>
           </configuration>
           <executions>
             <execution>
@@ -773,6 +773,25 @@
       <modules>
          <module>zxing.appspot.com</module>
       </modules>
+    </profile>
+    <profile>
+      <id>release-8</id>
+      <activation>
+        <jdk>[9,)</jdk>
+      </activation>
+      <build>
+        <pluginManagement>
+          <plugins>
+            <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-compiler-plugin</artifactId>
+              <configuration>
+                <release>8</release>
+              </configuration>
+            </plugin>
+          </plugins>
+        </pluginManagement>
+      </build>
     </profile>
     <profile>
       <id>javadoc-9</id>

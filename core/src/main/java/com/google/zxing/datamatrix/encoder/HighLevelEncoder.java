@@ -42,11 +42,11 @@ public final class HighLevelEncoder {
    * FNC1 Codeword
    */
   static final char FNC1 = 232;
-  /**
+  /*
    * Structured Append Codeword
    */
   //private static final char STRUCTURED_APPEND = 233;
-  /**
+  /*
    * Reader Programming
    */
   //private static final char READER_PROGRAMMING = 234;
@@ -74,7 +74,7 @@ public final class HighLevelEncoder {
    * mode latch to EDIFACT encodation mode
    */
   static final char LATCH_TO_EDIFACT = 240;
-  /**
+  /*
    * ECI character (Extended Channel Interpretation)
    */
   //private static final char ECI = 241;
