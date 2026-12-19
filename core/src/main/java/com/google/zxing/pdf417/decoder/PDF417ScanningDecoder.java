@@ -38,7 +38,6 @@ public final class PDF417ScanningDecoder {
 
   private static final int CODEWORD_SKEW_SIZE = 2;
 
-  private static final int MAX_ERRORS = 3;
   private static final int MAX_EC_CODEWORDS = 512;
   private static final ErrorCorrection errorCorrection = new ErrorCorrection();
 
@@ -283,12 +282,12 @@ public final class PDF417ScanningDecoder {
   }
 
   /**
-   * This method deals with the fact, that the decoding process doesn't always yield a single most likely value. The
-   * current error correction implementation doesn't deal with erasures very well, so it's better to provide a value
-   * for these ambiguous codewords instead of treating it as an erasure. The problem is that we don't know which of
-   * the ambiguous values to choose. We try decode using the first value, and if that fails, we use another of the
-   * ambiguous values and try to decode again. This usually only happens on very hard to read and decode barcodes,
-   * so decoding the normal barcodes is not affected by this.
+   * This method deals with the fact that the decoding process doesn't always yield a single most likely value. Trying
+   * the candidate values first is cheaper than treating an ambiguous codeword as an erasure (a correct candidate costs
+   * 0 EC codewords instead of 1 erasure codeword). The problem is that we don't know which of the ambiguous values to
+   * choose. We try decoding using the first value, and if that fails, we use another of the ambiguous values and try to
+   * decode again. This usually only happens on very hard to read and decode barcodes, so decoding normal barcodes is
+   * not affected by this.
    *
    * @param erasureArray contains the indexes of erasures
    * @param ambiguousIndexes array with the indexes that have more than one most likely value
@@ -579,8 +578,8 @@ public final class PDF417ScanningDecoder {
    * @throws ChecksumException if error correction fails
    */
   private static int correctErrors(int[] codewords, int[] erasures, int numECCodewords) throws ChecksumException {
-    if (erasures != null &&
-        erasures.length > numECCodewords / 2 + MAX_ERRORS ||
+    int maxErasures = Math.max(numECCodewords / 2, numECCodewords - 2);
+    if (erasures != null && erasures.length > maxErasures ||
         numECCodewords < 0 ||
         numECCodewords > MAX_EC_CODEWORDS) {
       // Too many errors or EC Codewords is corrupted

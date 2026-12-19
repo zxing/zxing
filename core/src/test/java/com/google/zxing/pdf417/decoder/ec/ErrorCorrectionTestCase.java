@@ -85,6 +85,141 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
   }
 
   @Test
+  public void testMaxErasures() throws ChecksumException {
+    Random random = getRandom();
+    for (int testIterations = 0; testIterations < 100; testIterations++) {
+      int[] received = PDF417_TEST_WITH_EC.clone();
+      int[] erasures = erase(received, MAX_ERASURES, random);
+      checkDecode(received, erasures);
+    }
+  }
+
+  @Test
+  public void testTooManyErasures() {
+    int[] received = PDF417_TEST_WITH_EC.clone();
+    Random random = getRandom();
+    int[] erasures = erase(received, MAX_ERASURES + 1, random);
+    int[] original = received.clone();
+    try {
+      ec.decode(received, ECC_BYTES, erasures);
+      fail("Should not have decoded with too many erasures");
+    } catch (ChecksumException expected) {
+      assertArrayEquals("received array must not be mutated on failure", original, received);
+    }
+  }
+
+  @Test
+  public void testErrorsAndErasuresBoundary() throws ChecksumException {
+    Random random = getRandom();
+    // Test every erasure count from 0 to MAX_ERASURES at the exact capacity 2v + e <= ECC_BYTES
+    for (int e = 0; e <= MAX_ERASURES; e++) {
+      int maxUnknownErrors = (ECC_BYTES - e) / 2;
+      for (int trial = 0; trial < 3; trial++) {
+        int[] received = PDF417_TEST_WITH_EC.clone();
+        int[] erasures = erase(received, e, random);
+        corruptDisjoint(received, erasures, maxUnknownErrors, random);
+        checkDecode(received, erasures);
+      }
+    }
+  }
+
+  @Test
+  public void testErrorsAndErasuresOverCapacityRejected() {
+    Random random = getRandom();
+    for (int e : new int[] { 1, 2, 5, 6, MAX_ERASURES - 3, MAX_ERASURES - 2, MAX_ERASURES - 1 }) {
+      int tooManyErrors = (ECC_BYTES - e) / 2 + 1;
+      int[] received = PDF417_TEST_WITH_EC.clone();
+      int[] erasures = erase(received, e, random);
+      corruptDisjoint(received, erasures, tooManyErrors, random);
+      int[] original = received.clone();
+      try {
+        ec.decode(received, ECC_BYTES, erasures);
+        fail("Should have rejected e=" + e + ", v=" + tooManyErrors);
+      } catch (ChecksumException expected) {
+        assertArrayEquals("received array must not be mutated on failure", original, received);
+      }
+    }
+  }
+
+  @Test
+  public void testDuplicateAndZeroMagnitudeErasures() throws ChecksumException {
+    Random random = getRandom();
+    int[] received = PDF417_TEST_WITH_EC.clone();
+    int[] unique = erase(received, 10, random);
+    // Leave one erased slot untouched (already correct value -> zero magnitude)
+    received[unique[0]] = PDF417_TEST_WITH_EC[unique[0]];
+    // Duplicate several erasure indices; total length exceeds MAX_ERASURES but unique count is 10
+    int[] withDuplicates = new int[MAX_ERASURES + 5];
+    for (int i = 0; i < withDuplicates.length; i++) {
+      withDuplicates[i] = unique[i % unique.length];
+    }
+    int corrected = ec.decode(received, ECC_BYTES, withDuplicates);
+    assertTrue("Expected at most 9 non-zero corrections, got " + corrected, corrected <= 9);
+    assertArrayEquals(PDF417_TEST_WITH_EC, received);
+  }
+
+  @Test
+  public void testSmallECCodewordsOddEvenBoundaries() throws ChecksumException {
+    // Verify EC level 2 (R = 8) across all (e, v) with 2v + e <= 8 (including e = 5, v = 1)
+    int r = 8;
+    int[] validCodeword = buildZeroSyndromeCodeword(24, r);
+    Random random = getRandom();
+    for (int e = 0; e <= r; e++) {
+      int maxV = (r - e) / 2;
+      for (int trial = 0; trial < 20; trial++) {
+        int[] received = validCodeword.clone();
+        int[] erasures = erase(received, e, random);
+        corruptDisjoint(received, erasures, maxV, random);
+        ec.decode(received, r, erasures);
+        assertArrayEquals(validCodeword, received);
+      }
+    }
+    // Over capacity (e = 5, v = 2) must fail without mutating received
+    int[] received = validCodeword.clone();
+    int[] erasures = erase(received, 5, random);
+    corruptDisjoint(received, erasures, 2, random);
+    int[] original = received.clone();
+    try {
+      ec.decode(received, r, erasures);
+      fail("Expected ChecksumException for e=5, v=2 with R=8");
+    } catch (ChecksumException expected) {
+      assertArrayEquals(original, received);
+    }
+  }
+
+  private static void corruptDisjoint(int[] received, int[] excluded, int howMany, Random random) {
+    java.util.BitSet used = new java.util.BitSet(received.length);
+    for (int idx : excluded) {
+      used.set(idx);
+    }
+    for (int i = 0; i < howMany; i++) {
+      int pos = random.nextInt(received.length);
+      if (used.get(pos)) {
+        i--;
+      } else {
+        used.set(pos);
+        received[pos] = (received[pos] + 1 + random.nextInt(928)) % 929;
+      }
+    }
+  }
+
+  private static int[] buildZeroSyndromeCodeword(int length, int numECCodewords) {
+    ModulusGF field = ModulusGF.PDF417_GF;
+    ModulusPoly g = field.getOne();
+    for (int i = 1; i <= numECCodewords; i++) {
+      g = g.multiply(new ModulusPoly(field, new int[] { 1, field.subtract(0, field.exp(i)) }));
+    }
+    int[] coeffs = g.getCoefficients();
+    int[] codeword = new int[length];
+    // Simple non-zero multiple of g(x): (1 + 2x + 3x^2) * g(x)
+    ModulusPoly msg = new ModulusPoly(field, new int[] { 3, 2, 1 }).multiply(g);
+    int[] msgCoeffs = msg.getCoefficients();
+    System.arraycopy(msgCoeffs, 0, codeword, length - msgCoeffs.length, msgCoeffs.length);
+    assertTrue(coeffs.length == numECCodewords + 1);
+    return codeword;
+  }
+
+  @Test
   public void testOversizedReceived() {
     // A received array of length >= field.getSize() would alias modulo (field.getSize() - 1)
     // or index past the exponent table; it must be rejected instead of throwing AIOOBE.
