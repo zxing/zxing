@@ -100,6 +100,20 @@ final class DecodedBitStreamParser {
     // Could look directly at 'bytes', if we're sure of not having to account for multi byte values
     boolean structuredAppend = (bytes.length > 0 && (bytes[0] & 0xFF) == 233);
     boolean readerInit = (bytes.length > 0 && (bytes[0] & 0xFF) == 234);
+    if (structuredAppend) {
+      // ISO/IEC 16022 5.6: Structured Append indicator (233) is followed by a sequence indicator
+      // codeword and two file identification codewords (each in 1..254).
+      if (bits.available() < 32) {
+        throw FormatException.getFormatInstance();
+      }
+      bits.readBits(8); // 233
+      bits.readBits(8); // symbol sequence indicator
+      int fileId1 = bits.readBits(8);
+      int fileId2 = bits.readBits(8);
+      if (fileId1 < 1 || fileId1 > 254 || fileId2 < 1 || fileId2 > 254) {
+        throw FormatException.getFormatInstance();
+      }
+    }
     Set<Integer> fnc1Positions = new HashSet<>();
     int symbologyModifier;
     boolean isECIencoded = false;
@@ -137,8 +151,8 @@ final class DecodedBitStreamParser {
       result.appendCharacters(resultTrailer);
     }
     boolean hasLeadingFNC1 = fnc1Positions.contains(0);
-    boolean hasGS1FNC1 = hasLeadingFNC1 || (structuredAppend && fnc1Positions.contains(4));
-    boolean hasIndustryFNC1 = fnc1Positions.contains(1) || (structuredAppend && fnc1Positions.contains(5));
+    boolean hasGS1FNC1 = hasLeadingFNC1;
+    boolean hasIndustryFNC1 = fnc1Positions.contains(1);
     if (isECIencoded) {
       // Examples for this numbers can be found in this documentation of a hardware barcode scanner:
       // https://honeywellaidc.force.com/supportppr/s/article/List-of-barcode-symbology-AIM-Identifiers
@@ -215,7 +229,7 @@ final class DecodedBitStreamParser {
             appendFNC1(result); // translate as ASCII 29
             break;
           case 233: // Structured Append
-            // Ignore for now
+            // Effective only as first codeword (handled above)
             break;
           case 234: // Reader Programming
             // Effective only as first codeword (handled above)

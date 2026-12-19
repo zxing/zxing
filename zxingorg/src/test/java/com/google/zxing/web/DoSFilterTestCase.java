@@ -76,6 +76,26 @@ public final class DoSFilterTestCase extends Assert {
         testRequest(filter, "1.2.3.4", "1.1.1." + i + ", proxy1", HttpServletResponse.SC_OK);
       }
       testRequest(filter, "1.2.3.4", "1.1.1.0", 429);
+      // Already-banned remoteAddr must not ban a victim X-Forwarded-For IP
+      testRequest(filter, "1.2.3.4", "9.9.9.9", 429);
+      testRequest(filter, "5.6.7.8", "9.9.9.9", HttpServletResponse.SC_OK);
+      // Invalid X-Forwarded-For values are ignored rather than stored in the LRU map
+      testRequest(filter, "8.8.8.8", "not-an-ip", HttpServletResponse.SC_OK);
+    } finally {
+      filter.destroy();
+    }
+  }
+
+  @Test
+  public void testIPv6Canonicalization() throws Exception {
+    Filter filter = new DecodeDoSFilter();
+    initFilter(filter);
+    try {
+      for (int i = 0; i < MAX_ACCESS_PER_TIME; i++) {
+        String addr = (i % 2 == 0) ? "2001:0db8:0000:0000:0000:0000:0000:0001" : "2001:db8::1";
+        testRequest(filter, "10.0.0." + i, addr, HttpServletResponse.SC_OK);
+      }
+      testRequest(filter, "10.0.0.99", "2001:DB8::1", 429);
     } finally {
       filter.destroy();
     }

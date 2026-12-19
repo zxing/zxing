@@ -18,7 +18,6 @@ package com.google.zxing.web;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.io.CharStreams;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
@@ -27,13 +26,14 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
-import jakarta.servlet.ServletRequest;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -56,6 +56,8 @@ public final class ChartServlet extends HttpServlet {
   private static final int MAX_DIMENSION = 4096;
   // Cap quiet-zone margin in modules so the unscaled QR matrix (up to 177x177) stays within MAX_DIMENSION
   private static final int MAX_MARGIN = 100;
+  // QR Version 40-L holds at most 7,089 numeric chars
+  private static final int MAX_TEXT_LENGTH = 8192;
   private static final Collection<Charset> SUPPORTED_OUTPUT_ENCODINGS = ImmutableSet.<Charset>builder()
       .add(StandardCharsets.UTF_8).add(StandardCharsets.ISO_8859_1).add(Charset.forName("Shift_JIS")).build();
 
@@ -100,15 +102,24 @@ public final class ChartServlet extends HttpServlet {
       return;
     }
 
-    String requestURI = request.getRequestURI();
-    if (requestURI == null) {
+    String path = request.getServletPath();
+    if (path == null || path.isEmpty()) {
+      path = request.getRequestURI();
+    }
+    if (path == null) {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST);
       return;
     }
-    int lastDot = requestURI.lastIndexOf('.');
+    int semicolon = path.indexOf(';');
+    if (semicolon >= 0) {
+      path = path.substring(0, semicolon);
+    }
+    int lastSlash = path.lastIndexOf('/');
+    String lastSegment = lastSlash >= 0 ? path.substring(lastSlash + 1) : path;
+    int lastDot = lastSegment.lastIndexOf('.');
     String imageFormat;
     if (lastDot > 0) {
-      imageFormat = requestURI.substring(lastDot + 1).toUpperCase(Locale.ROOT);
+      imageFormat = lastSegment.substring(lastDot + 1).toUpperCase(Locale.ROOT);
       // Special-case jpg -> JPEG
       if ("JPG".equals(imageFormat)) {
         imageFormat = "JPEG";
@@ -129,7 +140,8 @@ public final class ChartServlet extends HttpServlet {
         contentType = "image/gif";
         break;
       default:
-        throw new IllegalArgumentException("Unknown format " + imageFormat);
+        response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Unknown format " + imageFormat);
+        return;
     }
 
     ByteArrayOutputStream imageOut = new ByteArrayOutputStream(1024);
@@ -142,7 +154,7 @@ public final class ChartServlet extends HttpServlet {
     response.getOutputStream().write(imageData);
   }
 
-  private static ChartServletRequestParameters doParseParameters(ServletRequest request, boolean readBody)
+  private static ChartServletRequestParameters doParseParameters(HttpServletRequest request, boolean readBody)
       throws IOException {
 
     String chartType = request.getParameter("cht");
@@ -184,14 +196,37 @@ public final class ChartServlet extends HttpServlet {
     }
 
     String text;
-    if (readBody) {
-      text = CharStreams.toString(request.getReader());
+    if (readBody && !isFormUrlEncoded(request)) {
+      Reader reader = request.getCharacterEncoding() != null
+          ? request.getReader()
+          : new InputStreamReader(request.getInputStream(), StandardCharsets.UTF_8);
+      text = readBounded(reader, MAX_TEXT_LENGTH);
     } else {
       text = request.getParameter("chl");
     }
     Preconditions.checkArgument(text != null && !text.isEmpty(), "No input");
+    Preconditions.checkArgument(text.length() <= MAX_TEXT_LENGTH, "Input too large");
 
     return new ChartServletRequestParameters(width, height, outputEncoding, ecLevel, margin, text);
+  }
+
+  private static boolean isFormUrlEncoded(HttpServletRequest request) {
+    String contentType = request.getContentType();
+    return contentType != null &&
+        contentType.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded");
+  }
+
+  private static String readBounded(Reader reader, int maxChars) throws IOException {
+    StringBuilder sb = new StringBuilder();
+    char[] buffer = new char[1024];
+    int read;
+    while ((read = reader.read(buffer)) != -1) {
+      if (sb.length() + read > maxChars) {
+        throw new IllegalArgumentException("Input too large");
+      }
+      sb.append(buffer, 0, read);
+    }
+    return sb.toString();
   }
 
 }

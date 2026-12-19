@@ -102,4 +102,44 @@ public final class MultiQRCodeTestCase extends Assert {
     expectedContents.add("NotSA");
     assertEquals(expectedContents, barcodeContents);
   }
+
+  @Test
+  public void testProcessStructuredAppendGroupsAndIncomplete() {
+    // Sequence A: total 2, parity 0x11 (complete, plus a duplicate of index 0)
+    Result a0 = makeSA("A0", 0, 2, 0x11, 1, "]Q1");
+    Result a0Dup = makeSA("A0DUP", 0, 2, 0x11, 2, "]Q1");
+    Result a1 = makeSA("A1", 1, 2, 0x11, 3, "]Q1");
+    // Sequence B: total 3, parity 0x22 (complete)
+    Result b0 = makeSA("B0", 0, 3, 0x22, 0, "]Q1");
+    Result b1 = makeSA("B1", 1, 3, 0x22, 1, "]Q1");
+    Result b2 = makeSA("B2", 2, 3, 0x22, 2, "]Q1");
+    // Sequence C: total 2, parity 0x33 (incomplete - only index 0)
+    Result c0 = makeSA("C0", 0, 2, 0x33, 0, "]Q1");
+
+    List<Result> results = QRCodeMultiReader.processStructuredAppend(
+        Arrays.asList(b2, a1, c0, b0, a0, a0Dup, b1));
+    assertEquals(3, results.size());
+
+    Collection<String> texts = new HashSet<>();
+    for (Result result : results) {
+      texts.add(result.getText());
+      if ("A0A1".equals(result.getText())) {
+        assertEquals(0x11, result.getResultMetadata().get(ResultMetadataType.STRUCTURED_APPEND_PARITY));
+        assertEquals("]Q1", result.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+        assertEquals(4, result.getResultMetadata().get(ResultMetadataType.ERRORS_CORRECTED));
+      } else if ("C0".equals(result.getText())) {
+        assertTrue(result.getResultMetadata().containsKey(ResultMetadataType.STRUCTURED_APPEND_SEQUENCE));
+      }
+    }
+    assertEquals(new HashSet<>(Arrays.asList("A0A1", "B0B1B2", "C0")), texts);
+  }
+
+  private static Result makeSA(String text, int index, int total, int parity, int errorsCorrected, String symId) {
+    Result r = new Result(text, new byte[0], new ResultPoint[0], BarcodeFormat.QR_CODE);
+    r.putMetadata(ResultMetadataType.STRUCTURED_APPEND_SEQUENCE, (index << 4) | (total - 1));
+    r.putMetadata(ResultMetadataType.STRUCTURED_APPEND_PARITY, parity);
+    r.putMetadata(ResultMetadataType.ERRORS_CORRECTED, errorsCorrected);
+    r.putMetadata(ResultMetadataType.SYMBOLOGY_IDENTIFIER, symId);
+    return r;
+  }
 }

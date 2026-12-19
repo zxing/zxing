@@ -916,6 +916,74 @@ public final class EncoderTestCase extends Assert {
         ".a.a.)", null, false);
   }
 
+  @Test
+  public void testMinimalEncoderSurrogatePairAndEmptyString() throws Exception {
+    // Empty string with QR_COMPACT must encode cleanly
+    Map<EncodeHintType,Object> compactHints = new EnumMap<>(EncodeHintType.class);
+    compactHints.put(EncodeHintType.QR_COMPACT, Boolean.TRUE);
+    QRCode emptyCode = Encoder.encode("", ErrorCorrectionLevel.L, compactHints);
+    assertNotNull(emptyCode.getMatrix());
+
+    // Supplementary Unicode code point (surrogate pair) must encode cleanly in UTF-8
+    String payload = "A\uD83D\uDE00B";
+    QRCode emojiCode = Encoder.encode(payload, ErrorCorrectionLevel.L, compactHints);
+    assertNotNull(emojiCode.getMatrix());
+    assertTrue(emojiCode.toString().length() > 0);
+    // Verify decoded bits match original string via QRCodeReader round-trip
+    com.google.zxing.common.BitMatrix matrix =
+        com.google.zxing.qrcode.QRCodeWriter.renderResult(emojiCode, 0, 0, 4);
+    assertEquals(payload, new com.google.zxing.qrcode.QRCodeReader()
+        .decode(new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(
+            new com.google.zxing.RGBLuminanceSource(matrix.getWidth(), matrix.getHeight(), toPixels(matrix)))))
+        .getText());
+    MinimalEncoder.ResultList list = MinimalEncoder.encode(payload, null, null, false, ErrorCorrectionLevel.L);
+    assertTrue(list.toString().contains("UTF-8"));
+  }
+
+  private static int[] toPixels(com.google.zxing.common.BitMatrix matrix) {
+    int width = matrix.getWidth();
+    int height = matrix.getHeight();
+    int[] pixels = new int[width * height];
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        pixels[y * width + x] = matrix.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
+      }
+    }
+    return pixels;
+  }
+
+  @Test
+  public void testCompactModeHonorsQRVersionAndRejectsOversized() throws Exception {
+    Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+    hints.put(EncodeHintType.QR_COMPACT, Boolean.TRUE);
+    hints.put(EncodeHintType.QR_VERSION, 5);
+    QRCode code = Encoder.encode("hello", ErrorCorrectionLevel.L, hints);
+    assertEquals(5, code.getVersion().getVersionNumber());
+
+    // Data fits in version 9 (bucket max) but NOT in requested version 1
+    String tooBigForV1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
+    hints.put(EncodeHintType.QR_VERSION, 1);
+    try {
+      Encoder.encode(tooBigForV1, ErrorCorrectionLevel.L, hints);
+      fail("Expected WriterException for data too big for version 1");
+    } catch (WriterException expected) {
+      // expected
+    }
+
+    // Oversized input (> 7089 numeric digits) fails fast before DP allocation
+    StringBuilder huge = new StringBuilder(10000);
+    for (int i = 0; i < 10000; i++) {
+      huge.append('0');
+    }
+    hints.remove(EncodeHintType.QR_VERSION);
+    try {
+      Encoder.encode(huge.toString(), ErrorCorrectionLevel.L, hints);
+      fail("Expected WriterException for oversized input");
+    } catch (WriterException expected) {
+      // expected
+    }
+  }
+
   static void verifyMinimalEncoding(String input, String expectedResult, Charset priorityCharset, boolean isGS1) 
       throws Exception {
     MinimalEncoder.ResultList result = MinimalEncoder.encode(input, null, priorityCharset, isGS1,
