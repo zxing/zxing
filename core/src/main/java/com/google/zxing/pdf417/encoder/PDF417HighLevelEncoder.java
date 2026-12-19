@@ -183,6 +183,14 @@ final class PDF417HighLevelEncoder {
               (int) ch + ") at position #" + i + " - Consider specifying Compaction.AUTO instead of Compaction.TEXT");
         }
       }
+    } else if (Compaction.NUMERIC == compaction) {
+      for (int i = 0; i < msg.length(); i++) {
+        char ch = msg.charAt(i);
+        if (!isDigit(ch)) {
+          throw new WriterException("Non-encodable character detected: " + ch + " (Unicode: " + (int) ch +
+              ") at position #" + i + " - Consider specifying Compaction.AUTO instead of Compaction.NUMERIC");
+        }
+      }
     }
 
     if (encoding == null && !autoECI) {
@@ -194,7 +202,7 @@ final class PDF417HighLevelEncoder {
 
     ECIInput input;
     if (autoECI) {
-      input = new MinimalECIInput(msg, encoding, -1);
+      input = compaction == Compaction.NUMERIC ? new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1);
     } else {
       input = new NoECIInput(msg);
       if (encoding == null) {
