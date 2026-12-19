@@ -79,7 +79,7 @@ public class PDF417DecoderTestCase extends Assert {
       1000, 1000, 1000};
     Locale defaultLocale = Locale.getDefault();
     try {
-      Locale.setDefault(new Locale("ar", "EG"));
+      Locale.setDefault(Locale.forLanguageTag("ar-EG"));
       PDF417ResultMetadata resultMetadata = new PDF417ResultMetadata();
       DecodedBitStreamParser.decodeMacroBlock(sampleCodes, 2, resultMetadata);
       assertEquals("017053", resultMetadata.getFileId());
@@ -132,7 +132,9 @@ public class PDF417DecoderTestCase extends Assert {
     assertEquals(-1, resultMetadata.getSegmentCount());
     assertNull(resultMetadata.getAddressee());
     assertNull(resultMetadata.getSender());
-    assertNull(resultMetadata.getOptionalData());
+    @SuppressWarnings("deprecation")
+    int[] optionalData = resultMetadata.getOptionalData();
+    assertNull(optionalData);
 
     // Check that symbol containing no data except Macro is accepted (see note in Annex H.2)
     DecoderResult decoderResult = DecodedBitStreamParser.decode(sampleCodes, "0");
@@ -186,7 +188,9 @@ public class PDF417DecoderTestCase extends Assert {
     assertEquals("000", resultMetadata.getFileId());
     assertTrue(resultMetadata.isLastSegment());
     assertEquals(-1, resultMetadata.getSegmentCount());
-    assertNull(resultMetadata.getOptionalData());
+    @SuppressWarnings("deprecation")
+    int[] optionalData = resultMetadata.getOptionalData();
+    assertNull(optionalData);
   }
 
   @Test(expected = FormatException.class)

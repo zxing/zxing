@@ -19,9 +19,7 @@ jobs:
         include:
           - java: '8'
             maven-args: '-P\!build-android -nsu -B -Pjacoco install'
-          - java: '17'
-            maven-args: '-nsu -B install'
-          - java: '21'
+          - java: '25'
             maven-args: '-nsu -B install'
 
     steps:

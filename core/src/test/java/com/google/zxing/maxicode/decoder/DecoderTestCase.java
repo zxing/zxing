@@ -61,7 +61,7 @@ public final class DecoderTestCase extends Assert {
     try {
       Locale.setDefault(Locale.ENGLISH);
       expected = DecodedBitStreamParser.decode(datawords, 2).getText();
-      Locale.setDefault(new Locale("ar", "EG"));
+      Locale.setDefault(Locale.forLanguageTag("ar-EG"));
       DecoderResult result = DecodedBitStreamParser.decode(datawords, 2);
       assertEquals(expected, result.getText());
       assertTrue(result.getText().startsWith("0"));
