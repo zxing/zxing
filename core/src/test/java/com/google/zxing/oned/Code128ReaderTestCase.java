@@ -17,13 +17,17 @@
 package com.google.zxing.oned;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.NotFoundException;
+import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.ResultMetadataType;
+import com.google.zxing.ResultPoint;
 import com.google.zxing.common.BitArray;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.common.GlobalHistogramBinarizer;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -268,6 +272,73 @@ public final class Code128ReaderTestCase extends Assert {
     // START_B, FNC4_B, FNC4_B (latch upper), 'a'(65 => 'á'), CODE_C(99), 12, CODE_B(100), 'b'(66 => 'â')
     Result fnc4AcrossCodeC = decodeWithChecksum(false, 104, 100, 100, 65, 99, 12, 100, 66);
     assertEquals("\u00e112\u00e2", fnc4AcrossCodeC.getText());
+  }
+
+  @Test
+  public void testSecondPositionFNC1InCodeCAndAfterControlCodewords() throws Exception {
+    // START_C, 12, FNC1, 34 -> FNC1 is in 2nd symbol character position -> ]C2
+    Result codeCWithoutHint = decode("12\u00f134", "C", false);
+    assertEquals("1234", codeCWithoutHint.getText());
+    assertEquals("]C2", codeCWithoutHint.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    Result codeCWithHint = decode("12\u00f134", "C", true);
+    assertEquals("12\u001d34", codeCWithHint.getText());
+    assertEquals("]C2", codeCWithHint.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    // START_B, '1', '2', FNC1, '3', '4' -> FNC1 is in 3rd symbol character position -> ]C0 with GS
+    Result codeBThirdPos = decode("12\u00f134", "B", false);
+    assertEquals("12\u001d34", codeBThirdPos.getText());
+    assertEquals("]C0", codeBThirdPos.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    // START_B, FNC3(96), FNC1(102), 'A'(33) -> FNC1 is at position 2 after non-data FNC3 -> ]C0, not ]C1/]C2
+    Result afterFnc3 = decodeWithChecksum(false, 104, 96, 102, 33);
+    assertEquals("\u001dA", afterFnc3.getText());
+    assertEquals("]C0", afterFnc3.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    // START_A, CODE_B(100), 'a'(65), FNC1(102), 'b'(66) -> FNC1 is at position 3 -> ]C0, not ]C2
+    Result afterLatch = decodeWithChecksum(false, 103, 100, 65, 102, 66);
+    assertEquals("a\u001db", afterLatch.getText());
+    assertEquals("]C0", afterLatch.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+  }
+
+  @Test
+  public void testOneDReaderFlipsAllResultPointsOn180Rotation() throws Exception {
+    int width = 100;
+    int height = 10;
+    int[] pixels = new int[width * height];
+    for (int i = 0; i < pixels.length; i++) {
+      pixels[i] = 0xFFFFFFFF;
+    }
+    BinaryBitmap bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(new RGBLuminanceSource(width, height, pixels)));
+    OneDReader fourPointReader = new OneDReader() {
+      private boolean seenFirstAttempt;
+
+      @Override
+      public Result decodeRow(int rowNumber, BitArray row, Map<DecodeHintType,?> hints) throws NotFoundException {
+        if (!seenFirstAttempt) {
+          seenFirstAttempt = true;
+          throw NotFoundException.getNotFoundInstance();
+        }
+        return new Result(
+            "OK",
+            null,
+            new ResultPoint[] {
+                new ResultPoint(10, rowNumber),
+                new ResultPoint(40, rowNumber),
+                new ResultPoint(60, rowNumber),
+                new ResultPoint(90, rowNumber)
+            },
+            BarcodeFormat.RSS_14);
+      }
+    };
+    Result result = fourPointReader.decode(bitmap);
+    assertEquals(180, result.getResultMetadata().get(ResultMetadataType.ORIENTATION));
+    ResultPoint[] pts = result.getResultPoints();
+    assertEquals(4, pts.length);
+    assertEquals(89.0f, pts[0].getX(), 0.0f);
+    assertEquals(59.0f, pts[1].getX(), 0.0f);
+    assertEquals(39.0f, pts[2].getX(), 0.0f);
+    assertEquals(9.0f, pts[3].getX(), 0.0f);
   }
 
   private static BitArray encodeRawCodes(int... codes) {

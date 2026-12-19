@@ -44,7 +44,7 @@ final class AI01393xDecoder extends AI01decoder {
 
   @Override
   public String parseInformation() throws NotFoundException, FormatException {
-    if (this.getInformation().getSize() < HEADER_SIZE + GTIN_SIZE) {
+    if (this.getInformation().getSize() < HEADER_SIZE + GTIN_SIZE + LAST_DIGIT_SIZE + FIRST_THREE_DIGITS_SIZE) {
       throw NotFoundException.getNotFoundInstance();
     }
 

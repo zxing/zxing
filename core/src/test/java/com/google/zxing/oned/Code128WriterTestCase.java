@@ -332,6 +332,49 @@ public class Code128WriterTestCase extends Assert {
     assertEquals(expected, actual);
   }
 
+  @Test
+  public void testEncodeForcedCodeSetCRejectsOddDigitBeforeFnc1() throws Exception {
+    Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+    hints.put(EncodeHintType.FORCE_CODE_SET, "C");
+    for (String bad : new String[] {"1\u00f1", "1\u00f12"}) {
+      try {
+        writer.encode(bad, BarcodeFormat.CODE_128, 0, 0, hints);
+        fail("Expected IllegalArgumentException for " + bad);
+      } catch (IllegalArgumentException expected) {
+        assertFalse("Should not leak NumberFormatException", expected instanceof NumberFormatException);
+      }
+    }
+  }
+
+  @Test
+  public void testLongInputChecksumDoesNotOverflowAndCompactDoesNotStackOverflow() throws Exception {
+    // 9200 FNC1 codewords (value 102) overflowed 32-bit int checksum past 2^32 back to positive (wrong check digit)
+    // and previously overflowed MinimalEncoder's recursive call stack.
+    int len = 9200;
+    StringBuilder sb = new StringBuilder(len + 1);
+    for (int i = 0; i < len; i++) {
+      sb.append('\u00f1');
+    }
+    sb.append('A');
+    String longInput = sb.toString();
+
+    for (boolean compact : new boolean[] {false, true}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      if (compact) {
+        hints.put(EncodeHintType.CODE128_COMPACT, Boolean.TRUE);
+      }
+      boolean[] bits = ((Code128Writer) writer).encode(longInput, hints);
+      BitArray row = new BitArray(bits.length);
+      for (int i = 0; i < bits.length; i++) {
+        if (bits[i]) {
+          row.set(i);
+        }
+      }
+      Result decoded = reader.decodeRow(0, row, null);
+      assertEquals(len, decoded.getText().length());
+    }
+  }
+
   private BitMatrix encode(String toEncode, boolean compact, String expectedLoopback) throws Exception {
     Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
     if (compact) {

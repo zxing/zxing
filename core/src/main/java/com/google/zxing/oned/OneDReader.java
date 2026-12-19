@@ -160,8 +160,11 @@ public abstract class OneDReader implements Reader {
             // And remember to flip the result points horizontally.
             ResultPoint[] points = result.getResultPoints();
             if (points != null) {
-              points[0] = new ResultPoint(width - points[0].getX() - 1, points[0].getY());
-              points[1] = new ResultPoint(width - points[1].getX() - 1, points[1].getY());
+              for (int i = 0; i < points.length; i++) {
+                if (points[i] != null) {
+                  points[i] = new ResultPoint(width - points[i].getX() - 1, points[i].getY());
+                }
+              }
             }
           }
           return result;

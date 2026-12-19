@@ -202,8 +202,13 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
               default:
                 // CODE_CODE_C
                 if (position + 1 == length) {
-                  // this is the last character, but the encoding is C, which always encodes two characers
+                  // this is the last character, but the encoding is C, which always encodes two characters
                   throw new IllegalArgumentException("Bad number of characters for digit only encoding.");
+                }
+                char second = contents.charAt(position + 1);
+                if (second < '0' || second > '9') {
+                  throw new IllegalArgumentException(
+                      "Bad character in input for forced code set C: ASCII value=" + (int) second);
                 }
                 patternIndex = Integer.parseInt(contents.substring(position, position + 2));
                 position++; // Also incremented below
@@ -238,9 +243,9 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       patterns.add(Code128Reader.CODE_PATTERNS[patternIndex]);
 
       // Compute checksum
-      checkSum += patternIndex * checkWeight;
+      checkSum = (checkSum + patternIndex * checkWeight) % 103;
       if (position != 0) {
-        checkWeight++;
+        checkWeight = (checkWeight + 1) % 103;
       }
     }
     return produceResult(patterns, checkSum);
@@ -380,15 +385,22 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
     private Latch[][] minPath;
 
     private boolean[] encode(String contents) {
-      memoizedCost = new int[4][contents.length()];
-      minPath = new Latch[4][contents.length()];
+      int length = contents.length();
+      memoizedCost = new int[4][length];
+      minPath = new Latch[4][length];
 
-      encode(contents, Charset.NONE, 0);
+      for (int pos = length - 1; pos >= 0; pos--) {
+        computeCost(contents, Charset.A, pos);
+        computeCost(contents, Charset.B, pos);
+        computeCost(contents, Charset.C, pos);
+      }
+      if (length > 0) {
+        computeCost(contents, Charset.NONE, 0);
+      }
 
       Collection<int[]> patterns = new ArrayList<>();
       int[] checkSum = new int[] {0};
       int[] checkWeight = new int[] {1};
-      int length = contents.length();
       Charset charset = Charset.NONE;
       for (int i = 0; i < length; i++) {
         Latch latch = minPath[charset.ordinal()][i];
@@ -462,9 +474,9 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
                                   int position) {
       patterns.add(Code128Reader.CODE_PATTERNS[patternIndex]);
       if (position != 0) {
-        checkWeight[0]++;
+        checkWeight[0] = (checkWeight[0] + 1) % 103;
       }
-      checkSum[0] += patternIndex * checkWeight[0];
+      checkSum[0] = (checkSum[0] + patternIndex * checkWeight[0]) % 103;
     }
 
     private static boolean isDigit(char c) {
@@ -493,15 +505,10 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
     }
 
     /**
-     * Encode the string starting at position position starting with the character set charset
-     **/
-    private int encode(CharSequence contents, Charset charset, int position) {
-      assert position < contents.length();
-      int mCost = memoizedCost[charset.ordinal()][position];
-      if (mCost > 0) {
-        return mCost;
-      }
-
+     * Computes minimal cost starting at {@code position} with the given {@code charset},
+     * assuming all positions greater than {@code position} have already been filled in {@code memoizedCost}.
+     */
+    private void computeCost(CharSequence contents, Charset charset, int position) {
       int minCost = Integer.MAX_VALUE;
       Latch minLatch = Latch.NONE;
       boolean atEnd = position + 1 >= contents.length();
@@ -509,14 +516,14 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       Charset[] sets = new Charset[] { Charset.A, Charset.B };
       for (int i = 0; i <= 1; i++) {
         if (canEncode(contents, sets[i], position)) {
-          int cost =  1;
+          int cost = 1;
           Latch latch = Latch.NONE;
           if (charset != sets[i]) {
             cost++;
             latch = Latch.valueOf(sets[i].toString());
           }
           if (!atEnd) {
-            cost += encode(contents, sets[i], position + 1);
+            cost += memoizedCost[sets[i].ordinal()][position + 1];
           }
           if (cost < minCost) {
             minCost = cost;
@@ -527,7 +534,7 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
             cost++;
             latch = Latch.SHIFT;
             if (!atEnd) {
-              cost += encode(contents, charset, position + 1);
+              cost += memoizedCost[charset.ordinal()][position + 1];
             }
             if (cost < minCost) {
               minCost = cost;
@@ -545,7 +552,7 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
         }
         int advance = contents.charAt(position) == ESCAPE_FNC_1 ? 1 : 2;
         if (position + advance < contents.length()) {
-          cost += encode(contents, Charset.C, position + advance);
+          cost += memoizedCost[Charset.C.ordinal()][position + advance];
         }
         if (cost < minCost) {
           minCost = cost;
@@ -557,7 +564,6 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       }
       memoizedCost[charset.ordinal()][position] = minCost;
       minPath[charset.ordinal()][position] = minLatch;
-      return minCost;
     }
   }
 }
