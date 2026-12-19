@@ -427,11 +427,9 @@ public final class DecodeServlet extends HttpServlet {
           b0 >= 240) {
         return false;
       }
-    } else if (bytes.length == 16) {
+    } else if (bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC) {
       // fc00::/7 (Unique Local Address)
-      if ((bytes[0] & 0xFE) == 0xFC) {
-        return false;
-      }
+      return false;
     }
     return true;
   }
