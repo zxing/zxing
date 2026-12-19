@@ -17,10 +17,14 @@
 package com.google.zxing.oned;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.BitMatrixTestCase;
 import org.junit.Assert;
 import org.junit.Test;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * Tests {@link Code39Writer}.
@@ -84,6 +88,21 @@ public final class Code39WriterTestCase extends Assert {
            "010010010110010110101010010100100101001101101010101001001001010110110100101010010010" +
            "010101010110011010100100100101101010110010101001001001010110101100101010010010010101" +
            "011011001010010110110100000");
+  }
+
+  @Test
+  public void testNegativeAndOverflowingMarginRejected() {
+    Code128Writer code128 = new Code128Writer();
+    for (int margin : new int[] {-1, -46, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.MARGIN, margin);
+      try {
+        code128.encode("A", BarcodeFormat.CODE_128, 100, 10, hints);
+        fail("Expected IllegalArgumentException for margin=" + margin);
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
   }
 
   private static void doTest(String input, CharSequence expected) {

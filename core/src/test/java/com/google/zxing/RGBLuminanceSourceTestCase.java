@@ -120,6 +120,26 @@ public final class RGBLuminanceSourceTestCase extends Assert {
     int height = 3;
     int[] pixels = new int[width * height - 1]; // One pixel short
     new RGBLuminanceSource(width, height, pixels);
-  }  
+  }
+
+  @Test
+  public void testNegativeAndOverflowingDimensionsRejected() {
+    int[][] invalidDims = {
+        {-1, 10},
+        {10, -1},
+        {-3, -3},
+        {65536, 32768},
+        {65536, 65537}
+    };
+    int[] pixels = new int[9];
+    for (int[] dims : invalidDims) {
+      try {
+        new RGBLuminanceSource(dims[0], dims[1], pixels);
+        fail("Expected IllegalArgumentException for " + dims[0] + "x" + dims[1]);
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
+  }
 
 }

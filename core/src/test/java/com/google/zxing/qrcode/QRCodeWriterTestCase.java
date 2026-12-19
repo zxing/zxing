@@ -187,4 +187,30 @@ public final class QRCodeWriterTestCase extends Assert {
   public void renderResultThrowsExIfCodeIsIncomplete() {
     QRCodeWriter.renderResult(new QRCode(), 0, 0, 0);
   }
+
+  @Test
+  public void testNegativeAndOverflowingMarginRejected() throws Exception {
+    QRCodeWriter writer = new QRCodeWriter();
+    for (int margin : new int[] {-1, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.MARGIN, margin);
+      try {
+        writer.encode("A", BarcodeFormat.QR_CODE, 50, 50, hints);
+        fail("Expected IllegalArgumentException for margin=" + margin);
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
+
+    QRCode code = new QRCode();
+    code.setMatrix(new ByteMatrix(24, 24));
+    for (int quietZone : new int[] {-1, -12, Integer.MAX_VALUE}) {
+      try {
+        QRCodeWriter.renderResult(code, 50, 50, quietZone);
+        fail("Expected IllegalArgumentException for quietZone=" + quietZone);
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
+  }
 }
