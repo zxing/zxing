@@ -322,8 +322,6 @@ public final class Code128Reader extends OneDReader {
     // Pass 2: Decode only the verified payload codewords (excluding Start, Check, and Stop).
     StringBuilder result = new StringBuilder(20);
     int symbologyModifier = 0;
-    boolean hasLeadingFNC1 = false;
-    boolean hasSecondFNC1 = false;
     boolean readerInit = false;
     boolean isNextShifted = false;
     boolean upperMode = false;
@@ -339,16 +337,16 @@ public final class Code128Reader extends OneDReader {
       }
 
       if (code == CODE_FNC_1) {
-        if (result.length() == 0 && !hasLeadingFNC1) {
-          // GS1 specification 5.4.3.7. and 5.4.6.4. If the first char after the start code
+        if (i == 1) {
+          // GS1 specification 5.4.3.7. and 5.4.6.4. If the first symbol character after the start code
           // is FNC1 then this is GS1-128.
-          hasLeadingFNC1 = true;
           symbologyModifier = 1;
           if (convertFNC1) {
             result.append("]C1");
           }
-        } else if (result.length() == 1 && !hasLeadingFNC1 && !hasSecondFNC1) {
-          hasSecondFNC1 = true;
+        } else if (i == 2 && result.length() > 0 && symbologyModifier == 0) {
+          // ISO/IEC 15417 4.3.4.3 / Annex B: FNC1 in 2nd symbol character position after a single data codeword
+          // (1 char in Code A/B or 2 digits in Code C) signals ]C2.
           symbologyModifier = 2;
           if (convertFNC1) {
             result.append((char) 29);

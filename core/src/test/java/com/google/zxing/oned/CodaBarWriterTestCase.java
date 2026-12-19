@@ -17,6 +17,9 @@
 package com.google.zxing.oned;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.Result;
+import com.google.zxing.ResultPoint;
+import com.google.zxing.common.BitArray;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.BitMatrixTestCase;
 import org.junit.Assert;
@@ -61,6 +64,33 @@ public final class CodaBarWriterTestCase extends Assert {
         assertTrue(iae.getMessage(), iae.getMessage().startsWith("Cannot encode"));
       }
     }
+  }
+
+  @Test
+  public void testResultPointsWithLeadingBlackPixels() throws Exception {
+    BitMatrix matrix = encode("A1234A");
+    int width = matrix.getWidth();
+    int leadingBlack = 15;
+    BitArray row = new BitArray(leadingBlack + width);
+    for (int x = 0; x < leadingBlack; x++) {
+      row.set(x);
+    }
+    int firstBarX = -1;
+    int lastBarEndX = -1;
+    for (int x = 0; x < width; x++) {
+      if (matrix.get(x, 0)) {
+        row.set(leadingBlack + x);
+        if (firstBarX < 0) {
+          firstBarX = leadingBlack + x;
+        }
+        lastBarEndX = leadingBlack + x + 1;
+      }
+    }
+    Result result = new CodaBarReader().decodeRow(0, row, null);
+    assertEquals("1234", result.getText());
+    ResultPoint[] points = result.getResultPoints();
+    assertEquals(firstBarX, points[0].getX(), 0.0f);
+    assertEquals(lastBarEndX, points[1].getX(), 0.0f);
   }
 
   private static void doTest(String input, CharSequence expected) {

@@ -54,9 +54,8 @@ public final class CodaBarReader extends OneDReader {
   };
 
   // minimal number of characters that should be present (including start and stop characters)
-  // under normal circumstances this should be set to 3, but can be set higher
-  // as a last-ditch attempt to reduce false positives.
-  private static final int MIN_CHARACTER_LENGTH = 3;
+  // set to 4 (start + stop + at least 2 data characters) to avoid false positives on 1-character symbols.
+  private static final int MIN_CHARACTER_LENGTH = 4;
 
   // official start and end patterns
   private static final char[] STARTEND_ENCODING = {'A', 'B', 'C', 'D'};
@@ -133,9 +132,9 @@ public final class CodaBarReader extends OneDReader {
       throw NotFoundException.getNotFoundInstance();
     }
 
-    // remove stop/start characters character and check if a long enough string is contained
-    if (decodeRowResult.length() <= MIN_CHARACTER_LENGTH) {
-      // Almost surely a false positive ( start + stop + at least 1 character)
+    // Check if a long enough string is contained (start + stop + at least 2 data characters)
+    if (decodeRowResult.length() < MIN_CHARACTER_LENGTH) {
+      // Almost surely a false positive
       throw NotFoundException.getNotFoundInstance();
     }
 
@@ -144,7 +143,7 @@ public final class CodaBarReader extends OneDReader {
       decodeRowResult.deleteCharAt(0);
     }
 
-    int runningCount = 0;
+    int runningCount = row.getNextUnset(0);
     for (int i = 0; i < startOffset; i++) {
       runningCount += counters[i];
     }
