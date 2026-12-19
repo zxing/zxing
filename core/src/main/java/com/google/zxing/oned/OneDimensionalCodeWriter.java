@@ -87,6 +87,9 @@ public abstract class OneDimensionalCodeWriter implements Writer {
     int sidesMargin = getDefaultMargin();
     if (hints != null && hints.containsKey(EncodeHintType.MARGIN)) {
       sidesMargin = Integer.parseInt(hints.get(EncodeHintType.MARGIN).toString());
+      if (sidesMargin < 0) {
+        throw new IllegalArgumentException("Negative margin is not allowed: " + sidesMargin);
+      }
     }
 
     boolean[] code = encode(contents, hints);
@@ -103,6 +106,9 @@ public abstract class OneDimensionalCodeWriter implements Writer {
   private static BitMatrix renderResult(boolean[] code, int width, int height, int sidesMargin) {
     int inputWidth = code.length;
     // Add quiet zone on both sides.
+    if (sidesMargin < 0 || (long) inputWidth + sidesMargin > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("Invalid margin: " + sidesMargin);
+    }
     int fullWidth = inputWidth + sidesMargin;
     int outputWidth = Math.max(width, fullWidth);
     int outputHeight = Math.max(1, height);

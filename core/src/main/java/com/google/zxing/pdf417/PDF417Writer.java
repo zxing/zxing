@@ -75,6 +75,9 @@ public final class PDF417Writer implements Writer {
       }
       if (hints.containsKey(EncodeHintType.MARGIN)) {
         margin = Integer.parseInt(hints.get(EncodeHintType.MARGIN).toString());
+        if (margin < 0) {
+          throw new IllegalArgumentException("Negative margin is not allowed: " + margin);
+        }
       }
       if (hints.containsKey(EncodeHintType.ERROR_CORRECTION)) {
         errorCorrectionLevel = Integer.parseInt(hints.get(EncodeHintType.ERROR_CORRECTION).toString());
@@ -141,8 +144,16 @@ public final class PDF417Writer implements Writer {
    * @return BitMatrix of the input
    */
   private static BitMatrix bitMatrixFromBitArray(byte[][] input, int margin) {
+    if (margin < 0) {
+      throw new IllegalArgumentException("Negative margin is not allowed: " + margin);
+    }
+    long widthLong = input[0].length + 2L * margin;
+    long heightLong = input.length + 2L * margin;
+    if (widthLong > Integer.MAX_VALUE || heightLong > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("Margin too large: " + margin);
+    }
     // Creates the bit matrix with extra space for whitespace
-    BitMatrix output = new BitMatrix(input[0].length + 2 * margin, input.length + 2 * margin);
+    BitMatrix output = new BitMatrix((int) widthLong, (int) heightLong);
     output.clear();
     for (int y = 0, yOutput = output.getHeight() - margin - 1; y < input.length; y++, yOutput--) {
       byte[] inputY = input[y];

@@ -30,10 +30,14 @@ public final class RGBLuminanceSource extends GrayscaleLuminanceSource {
   }
 
   private static byte[] toGrayscale(int width, int height, int[] pixels) {
-    int size = width * height;
-    if (pixels == null || pixels.length < size) {
+    if (width < 0 || height < 0) {
+      throw new IllegalArgumentException("Negative dimensions are not allowed: " + width + 'x' + height);
+    }
+    long sizeLong = (long) width * height;
+    if (pixels == null || pixels.length < sizeLong) {
       throw new IllegalArgumentException("Pixel array length is less than width * height");
     }
+    int size = (int) sizeLong;
     byte[] luminances = new byte[size];
     for (int offset = 0; offset < size; offset++) {
       int pixel = pixels[offset];

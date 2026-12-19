@@ -105,4 +105,19 @@ public final class PDF417WriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testNegativeAndOverflowingMarginRejected() throws Exception {
+    PDF417Writer writer = new PDF417Writer();
+    for (int margin : new int[] {-1, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.MARGIN, margin);
+      try {
+        writer.encode("A", BarcodeFormat.PDF_417, 100, 50, hints);
+        fail("Expected IllegalArgumentException for margin=" + margin);
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
+  }
+
 }

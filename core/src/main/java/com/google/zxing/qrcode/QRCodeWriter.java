@@ -72,6 +72,9 @@ public final class QRCodeWriter implements Writer {
       }
       if (hints.containsKey(EncodeHintType.MARGIN)) {
         quietZone = Integer.parseInt(hints.get(EncodeHintType.MARGIN).toString());
+        if (quietZone < 0) {
+          throw new IllegalArgumentException("Negative margin is not allowed: " + quietZone);
+        }
       }
     }
 
@@ -104,10 +107,18 @@ public final class QRCodeWriter implements Writer {
     if (input == null) {
       throw new IllegalStateException();
     }
+    if (quietZone < 0) {
+      throw new IllegalArgumentException("Negative quiet zone is not allowed: " + quietZone);
+    }
     int inputWidth = input.getWidth();
     int inputHeight = input.getHeight();
-    int qrWidth = inputWidth + (quietZone * 2);
-    int qrHeight = inputHeight + (quietZone * 2);
+    long qrWidthLong = inputWidth + 2L * quietZone;
+    long qrHeightLong = inputHeight + 2L * quietZone;
+    if (qrWidthLong > Integer.MAX_VALUE || qrHeightLong > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("Quiet zone too large: " + quietZone);
+    }
+    int qrWidth = (int) qrWidthLong;
+    int qrHeight = (int) qrHeightLong;
     int outputWidth = Math.max(width, qrWidth);
     int outputHeight = Math.max(height, qrHeight);
 
