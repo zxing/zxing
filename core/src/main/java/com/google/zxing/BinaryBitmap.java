@@ -109,6 +109,11 @@ public final class BinaryBitmap {
     return new BinaryBitmap(binarizer.createBinarizer(newSource));
   }
 
+  BinaryBitmap invert() {
+    LuminanceSource newSource = binarizer.getLuminanceSource().invert();
+    return new BinaryBitmap(binarizer.createBinarizer(newSource));
+  }
+
   /**
    * @return Whether this bitmap supports counter-clockwise rotation.
    */

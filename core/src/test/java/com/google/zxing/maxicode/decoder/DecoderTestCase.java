@@ -104,4 +104,16 @@ public final class DecoderTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testECICodewordRejected() {
+    byte[] datawords = new byte[94];
+    datawords[1] = 27; // ECI codeword in Set A
+    try {
+      DecodedBitStreamParser.decode(datawords, 4);
+      fail("Expected FormatException for unsupported ECI codeword");
+    } catch (FormatException expected) {
+      // good
+    }
+  }
+
 }

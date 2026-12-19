@@ -94,9 +94,11 @@ public final class ECIEncoderSet {
     //Walk over the input string and see if all characters can be encoded with the list of encoders 
     for (int i = 0; i < stringToEncode.length(); i++) {
       boolean canEncode = false;
+      char c = stringToEncode.charAt(i);
+      boolean isSurrogatePair = isSurrogatePairAt(stringToEncode, i);
+      CharSequence target = isSurrogatePair ? stringToEncode.substring(i, i + 2) : null;
       for (CharsetEncoder encoder : neededEncoders) {
-        char c = stringToEncode.charAt(i);
-        if (c == fnc1 || canEncode(encoder, c)) {
+        if (target != null ? encoder.canEncode(target) : (c == fnc1 || canEncode(encoder, c))) {
           canEncode = true;
           break;
         }
@@ -105,7 +107,7 @@ public final class ECIEncoderSet {
       if (!canEncode) {
         //for the character at position i we don't yet have an encoder in the list
         for (CharsetEncoder encoder : ENCODERS) {
-          if (canEncode(encoder, stringToEncode.charAt(i))) {
+          if (target != null ? encoder.canEncode(target) : canEncode(encoder, c)) {
             //Good, we found an encoder that can encode the character. We add him to the list and continue scanning
             //the input
             neededEncoders.add(encoder);
@@ -119,6 +121,9 @@ public final class ECIEncoderSet {
         //The character is not encodeable by any of the single byte encoders so we remember that we will need a
         //Unicode encoder.
         needUnicodeEncoder = true;
+      }
+      if (isSurrogatePair) {
+        i++;
       }
     }
   
@@ -181,6 +186,20 @@ public final class ECIEncoderSet {
   public boolean canEncode(char c, int encoderIndex) {
     assert encoderIndex < length();
     return canEncode(encoders[encoderIndex], c);
+  }
+
+  public boolean canEncode(CharSequence cs, int encoderIndex) {
+    assert encoderIndex < length();
+    if (cs.length() == 1) {
+      return canEncode(encoders[encoderIndex], cs.charAt(0));
+    }
+    return encoders[encoderIndex].canEncode(cs);
+  }
+
+  static boolean isSurrogatePairAt(String s, int index) {
+    return index + 1 < s.length() &&
+        Character.isHighSurrogate(s.charAt(index)) &&
+        Character.isLowSurrogate(s.charAt(index + 1));
   }
 
   /**

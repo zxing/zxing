@@ -47,7 +47,7 @@ public class MinimalECIInput implements ECIInput {
   public MinimalECIInput(String stringToEncode, Charset priorityCharset, int fnc1) {
     this.fnc1 = fnc1;
     ECIEncoderSet encoderSet = new ECIEncoderSet(stringToEncode, priorityCharset, fnc1);
-    if (encoderSet.length() == 1) { //optimization for the case when all can be encoded without ECI in ISO-8859-1
+    if (stringToEncode.isEmpty() || encoderSet.length() == 1) { //optimization for empty input or ISO-8859-1 only
       bytes = new int[stringToEncode.length()];
       for (int i = 0; i < bytes.length; i++) {
         char c = stringToEncode.charAt(i);
@@ -244,18 +244,22 @@ public class MinimalECIInput implements ECIInput {
                        int fnc1) {
 
     char ch = stringToEncode.charAt(from);
+    boolean isSurrogatePair = ECIEncoderSet.isSurrogatePairAt(stringToEncode, from);
+    String pair = isSurrogatePair ? stringToEncode.substring(from, from + 2) : null;
 
     int start = 0;
     int end = encoderSet.length();
-    if (encoderSet.getPriorityEncoderIndex() >= 0 && (ch == fnc1 || encoderSet.canEncode(ch,
-        encoderSet.getPriorityEncoderIndex()))) {
+    if (encoderSet.getPriorityEncoderIndex() >= 0 &&
+        (pair != null ? encoderSet.canEncode(pair, encoderSet.getPriorityEncoderIndex())
+                      : (ch == fnc1 || encoderSet.canEncode(ch, encoderSet.getPriorityEncoderIndex())))) {
       start = encoderSet.getPriorityEncoderIndex();
       end = start + 1;
     }
 
     for (int i = start; i < end; i++) {
-      if (ch == fnc1 || encoderSet.canEncode(ch,i)) {
-        addEdge(edges, from + 1, new InputEdge(ch, encoderSet, i, previous, fnc1));
+      if (pair != null ? encoderSet.canEncode(pair, i) : (ch == fnc1 || encoderSet.canEncode(ch, i))) {
+        int len = pair != null ? 2 : 1;
+        addEdge(edges, from + len, new InputEdge(stringToEncode, from, len, encoderSet, i, previous, fnc1));
       }
     }
   }
@@ -298,7 +302,9 @@ public class MinimalECIInput implements ECIInput {
       if (current.isFNC1()) {
         intsAL.add(0, 1000);
       } else {
-        byte[] bytes = encoderSet.encode(current.c,current.encoderIndex);
+        byte[] bytes = current.length == 2
+            ? encoderSet.encode(stringToEncode.substring(current.from, current.from + 2), current.encoderIndex)
+            : encoderSet.encode(stringToEncode.charAt(current.from), current.encoderIndex);
         for (int i = bytes.length - 1; i >= 0; i--) {
           intsAL.add(0, (bytes[i] & 0xFF));
         }
@@ -317,19 +323,24 @@ public class MinimalECIInput implements ECIInput {
   }
 
   private static final class InputEdge {
-    private final char c;
+    private final int from;
+    private final int length;
     private final boolean fnc1;
     private final int encoderIndex; //the encoding of this edge
     private final InputEdge previous;
     private final int cachedTotalSize;
 
-    private InputEdge(char c, ECIEncoderSet encoderSet, int encoderIndex, InputEdge previous, int fnc1) {
-      this.c = c;
-      this.fnc1 = c == fnc1;
+    private InputEdge(String stringToEncode, int from, int length, ECIEncoderSet encoderSet,
+                      int encoderIndex, InputEdge previous, int fnc1) {
+      this.from = from;
+      this.length = length;
+      this.fnc1 = length == 1 && stringToEncode.charAt(from) == fnc1;
       this.encoderIndex = encoderIndex;
       this.previous = previous;
 
-      int size = this.fnc1 ? 1 : encoderSet.encode(c, encoderIndex).length;
+      int size = this.fnc1 ? 1 : (length == 2
+          ? encoderSet.encode(stringToEncode.substring(from, from + 2), encoderIndex).length
+          : encoderSet.encode(stringToEncode.charAt(from), encoderIndex).length);
       int previousEncoderIndex = previous == null ? 0 : previous.encoderIndex;
       if (previousEncoderIndex != encoderIndex) {
         size += COST_PER_ECI;

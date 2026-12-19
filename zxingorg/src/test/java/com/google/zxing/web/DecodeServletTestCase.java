@@ -23,14 +23,22 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletConfig;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.logging.Logger;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 
 /**
  * Tests {@link DecodeServlet}.
@@ -82,6 +90,165 @@ public final class DecodeServletTestCase extends Assert {
           DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
     } finally {
       Files.deleteIfExists(temp);
+    }
+  }
+
+  @Test
+  public void testDestroyRemovesLogHandler() throws Exception {
+    Logger logger = Logger.getLogger("com.google.zxing");
+    int before = logger.getHandlers().length;
+    DecodeServlet servlet = new DecodeServlet();
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    servlet.init(config);
+    assertEquals(before + 1, logger.getHandlers().length);
+    servlet.destroy();
+    assertEquals(before, logger.getHandlers().length);
+  }
+
+  @Test
+  public void testHostAndAddressValidation() throws Exception {
+    assertEquals("localhost", DecodeServlet.normalizeHost("LOCALHOST."));
+    assertEquals("::1", DecodeServlet.normalizeHost("[::1]"));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.0.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.1.2.3")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("172.16.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("169.254.169.254")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("100.64.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("0.0.0.0")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("fc00::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("::ffff:127.0.0.1")));
+    assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("8.8.8.8")));
+  }
+
+  @Test
+  public void testProcessStreamRejectsHugeDimensionsBeforeDecode() throws Exception {
+    // Valid PNG header declaring 10000x10000 pixels (100 MP > MAX_PIXELS) with no real pixel payload
+    byte[] pngHeader = {
+        (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n',
+        0, 0, 0, 13, 'I', 'H', 'D', 'R',
+        0, 0, 0x27, 0x10, // width = 10000
+        0, 0, 0x27, 0x10, // height = 10000
+        1, 0, 0, 0, 0,    // 1-bit grayscale
+        0, 0, 0, 0        // dummy CRC
+    };
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    DecodeServlet.processStream(new ByteArrayInputStream(pngHeader), new MockHttpServletRequest(), response);
+    assertEquals(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, response.getStatus());
+  }
+
+  @Test
+  public void testDoPostSkipsNonFilePart() throws Exception {
+    String base64 = IMAGE_DATA_URI.substring(IMAGE_DATA_URI.indexOf("base64,") + 7).replace("%2B", "+");
+    byte[] pngBytes = Base64.getDecoder().decode(base64);
+    Part textField = simplePart("full", null, "false".getBytes(StandardCharsets.UTF_8));
+    Part filePart = simplePart("f", "qr.png", pngBytes);
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/w/decode") {
+      @Override
+      public Collection<Part> getParts() {
+        return Arrays.asList(textField, filePart);
+      }
+    };
+    request.setParameter("full", "false");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    DecodeServlet servlet = new DecodeServlet();
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    servlet.init(config);
+    try {
+      servlet.doPost(request, response);
+      assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+      assertEquals("--error-correction_level\n", response.getContentAsString());
+    } finally {
+      servlet.destroy();
+    }
+  }
+
+  private static Part simplePart(String name, String submittedFileName, byte[] data) {
+    return new Part() {
+      @Override
+      public InputStream getInputStream() {
+        return new ByteArrayInputStream(data);
+      }
+
+      @Override
+      public String getContentType() {
+        return submittedFileName == null ? "text/plain" : "image/png";
+      }
+
+      @Override
+      public String getName() {
+        return name;
+      }
+
+      @Override
+      public String getSubmittedFileName() {
+        return submittedFileName;
+      }
+
+      @Override
+      public long getSize() {
+        return data.length;
+      }
+
+      @Override
+      public void write(String fileName) throws IOException {
+        throw new UnsupportedOperationException();
+      }
+
+      @Override
+      public void delete() {
+        // no-op
+      }
+
+      @Override
+      public String getHeader(String headerName) {
+        return "Content-Disposition".equalsIgnoreCase(headerName) ? "form-data; name=\"" + name + "\"" : null;
+      }
+
+      @Override
+      public Collection<String> getHeaders(String headerName) {
+        String value = getHeader(headerName);
+        return value == null ? Collections.emptyList() : Collections.singletonList(value);
+      }
+
+      @Override
+      public Collection<String> getHeaderNames() {
+        return Collections.singletonList("Content-Disposition");
+      }
+    };
+  }
+
+  @Test
+  public void testDataURIRejectsHugeDimensionsBeforeDecode() throws Exception {
+    byte[] pngHeader = {
+        (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n',
+        0, 0, 0, 13, 'I', 'H', 'D', 'R',
+        0, 0, 0x27, 0x10,
+        0, 0, 0x27, 0x10,
+        1, 0, 0, 0, 0,
+        0, 0, 0, 0
+    };
+    String dataUri = "data:image/png;base64," + Base64.getEncoder().encodeToString(pngHeader);
+    DecodeServlet servlet = new DecodeServlet();
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    servlet.init(config);
+    try {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setParameter("u", dataUri);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      servlet.doGet(request, response);
+      assertEquals(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, response.getStatus());
+    } finally {
+      servlet.destroy();
     }
   }
 

@@ -21,6 +21,7 @@ import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import jakarta.servlet.http.HttpServletResponse;
@@ -82,6 +83,78 @@ public final class ChartServletTestCase extends Assert {
     }
 
     servlet.destroy();
+  }
+
+  @Test
+  public void testPostRawUtf8FormAndBounds() throws Exception {
+    ChartServlet servlet = new ChartServlet();
+    try {
+      // Raw POST without charset defaults to UTF-8
+      MockHttpServletRequest rawPost = new MockHttpServletRequest("POST", "/w/chart.png");
+      rawPost.setServletPath("/w/chart.png");
+      rawPost.setParameter("chs", "100x100");
+      rawPost.setContentType("text/plain");
+      rawPost.setContent("caf\u00e9".getBytes(StandardCharsets.UTF_8));
+      MockHttpServletResponse rawResp = new MockHttpServletResponse();
+      servlet.doPost(rawPost, rawResp);
+      assertEquals(HttpServletResponse.SC_OK, rawResp.getStatus());
+      assertEquals("image/png", rawResp.getContentType());
+
+      // Form-urlencoded POST reads chl parameter
+      MockHttpServletRequest formPost = new MockHttpServletRequest("POST", "/w/chart.png");
+      formPost.setServletPath("/w/chart.png");
+      formPost.setContentType("application/x-www-form-urlencoded");
+      formPost.setParameter("chs", "100x100");
+      formPost.setParameter("chl", "hello");
+      MockHttpServletResponse formResp = new MockHttpServletResponse();
+      servlet.doPost(formPost, formResp);
+      assertEquals(HttpServletResponse.SC_OK, formResp.getStatus());
+
+      // Oversized raw POST rejected with 400
+      MockHttpServletRequest bigPost = new MockHttpServletRequest("POST", "/w/chart.png");
+      bigPost.setServletPath("/w/chart.png");
+      bigPost.setParameter("chs", "100x100");
+      bigPost.setContentType("text/plain");
+      bigPost.setContent(new byte[8193]);
+      MockHttpServletResponse bigResp = new MockHttpServletResponse();
+      servlet.doPost(bigPost, bigResp);
+      assertEquals(HttpServletResponse.SC_BAD_REQUEST, bigResp.getStatus());
+    } finally {
+      servlet.destroy();
+    }
+  }
+
+  @Test
+  public void testDotInContextPathAndMatrixParam() throws Exception {
+    ChartServlet servlet = new ChartServlet();
+    try {
+      MockHttpServletRequest dotContext = new MockHttpServletRequest("GET", "/v1.0/w/chart");
+      dotContext.setServletPath("/w/chart");
+      dotContext.setParameter("chs", "100x100");
+      dotContext.setParameter("chl", "foo");
+      MockHttpServletResponse dotResp = new MockHttpServletResponse();
+      servlet.doGet(dotContext, dotResp);
+      assertEquals(HttpServletResponse.SC_OK, dotResp.getStatus());
+      assertEquals("image/png", dotResp.getContentType());
+
+      MockHttpServletRequest matrixReq = new MockHttpServletRequest("GET", "/w/chart.png;v=1");
+      matrixReq.setParameter("chs", "100x100");
+      matrixReq.setParameter("chl", "foo");
+      MockHttpServletResponse matrixResp = new MockHttpServletResponse();
+      servlet.doGet(matrixReq, matrixResp);
+      assertEquals(HttpServletResponse.SC_OK, matrixResp.getStatus());
+      assertEquals("image/png", matrixResp.getContentType());
+
+      MockHttpServletRequest badExt = new MockHttpServletRequest("GET", "/w/chart.bmp");
+      badExt.setServletPath("/w/chart.bmp");
+      badExt.setParameter("chs", "100x100");
+      badExt.setParameter("chl", "foo");
+      MockHttpServletResponse badResp = new MockHttpServletResponse();
+      servlet.doGet(badExt, badResp);
+      assertEquals(HttpServletResponse.SC_BAD_REQUEST, badResp.getStatus());
+    } finally {
+      servlet.destroy();
+    }
   }
 
 }

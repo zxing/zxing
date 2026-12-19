@@ -206,6 +206,8 @@ final class DecodedBitStreamParser {
           int nsval = (bytes[++i] << 24) + (bytes[++i] << 18) + (bytes[++i] << 12) + (bytes[++i] << 6) + bytes[++i];
           sb.append(new DecimalFormat("000000000", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(nsval));
           break;
+        case ECI:
+          throw FormatException.getFormatInstance();
         case LOCK:
           shift = -1;
           break;

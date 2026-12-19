@@ -17,6 +17,7 @@
 package com.google.zxing.web;
 
 import com.google.common.base.Preconditions;
+import com.google.common.net.InetAddresses;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
@@ -84,6 +85,11 @@ public abstract class DoSFilter implements Filter {
   }
 
   private boolean isBanned(HttpServletRequest request) {
+    // Check remoteAddr first so an already-banned client cannot poison arbitrary
+    // X-Forwarded-For entries or churn the LRU map.
+    if (sourceAddrTracker.isBanned(request.getRemoteAddr())) {
+      return true;
+    }
     String remoteHost = request.getHeader("x-forwarded-for");
     if (remoteHost != null) {
       int comma = remoteHost.indexOf(',');
@@ -91,11 +97,12 @@ public abstract class DoSFilter implements Filter {
         remoteHost = remoteHost.substring(0, comma);
       }
       remoteHost = remoteHost.trim();
+      if (InetAddresses.isInetAddress(remoteHost)) {
+        String canonicalHost = InetAddresses.toAddrString(InetAddresses.forString(remoteHost));
+        return sourceAddrTracker.isBanned(canonicalHost);
+      }
     }
-    // Non-short-circuit "|" below is on purpose
-    return
-      (remoteHost != null && sourceAddrTracker.isBanned(remoteHost)) |
-      sourceAddrTracker.isBanned(request.getRemoteAddr());
+    return false;
   }
 
   @Override

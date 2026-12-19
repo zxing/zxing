@@ -29,6 +29,10 @@ import jakarta.servlet.GenericServlet;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Tests {@link TimeoutFilter}.
@@ -56,6 +60,95 @@ public final class TimeoutFilterTestCase extends Assert {
     filter.doFilter(new MockHttpServletRequest(), response, chain);
     filter.destroy();
     assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+  }
+
+  @Test
+  public void testTimedOutWorkerCannotOverwriteResponse() throws Exception {
+    MockFilterConfig config = new MockFilterConfig();
+    config.addInitParameter("timeoutSec", "1");
+    config.addInitParameter("maxConcurrent", "2");
+    Filter filter = new TimeoutFilter();
+    filter.init(config);
+
+    CountDownLatch allowWrite = new CountDownLatch(1);
+    CountDownLatch writeDone = new CountDownLatch(1);
+    AtomicReference<Throwable> workerError = new AtomicReference<>();
+
+    FilterChain chain = new MockFilterChain(new GenericServlet() {
+      @Override
+      public void service(ServletRequest req, ServletResponse res) throws IOException {
+        try {
+          while (allowWrite.getCount() > 0) {
+            try {
+              allowWrite.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+              // Keep waiting uninterruptibly so the late write executes after timeout
+            }
+          }
+        } finally {
+          Thread.interrupted();
+        }
+        try {
+          ((HttpServletResponse) res).setStatus(HttpServletResponse.SC_OK);
+          res.getOutputStream().write("late".getBytes());
+        } catch (Throwable t) {
+          workerError.set(t);
+        } finally {
+          writeDone.countDown();
+        }
+      }
+    });
+
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(new MockHttpServletRequest(), response, chain);
+    allowWrite.countDown();
+    assertTrue(writeDone.await(5, TimeUnit.SECONDS));
+    filter.destroy();
+
+    assertNull(workerError.get());
+    assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+    assertEquals("Request took too long", response.getContentAsString());
+  }
+
+  @Test
+  public void testRejectsWhenPoolFull() throws Exception {
+    MockFilterConfig config = new MockFilterConfig();
+    config.addInitParameter("timeoutSec", "5");
+    config.addInitParameter("maxConcurrent", "1");
+    Filter filter = new TimeoutFilter();
+    filter.init(config);
+
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread first = new Thread(() -> {
+      try {
+        filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(),
+            new MockFilterChain(new GenericServlet() {
+              @Override
+              public void service(ServletRequest req, ServletResponse res) {
+                started.countDown();
+                try {
+                  release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+              }
+            }));
+      } catch (Exception ignored) {
+        // ignored
+      }
+    });
+    first.start();
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS));
+      MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+      filter.doFilter(new MockHttpServletRequest(), secondResponse, new MockFilterChain());
+      assertEquals(HttpServletResponse.SC_SERVICE_UNAVAILABLE, secondResponse.getStatus());
+    } finally {
+      release.countDown();
+      first.join(5000);
+      filter.destroy();
+    }
   }
 
 }

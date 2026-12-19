@@ -120,6 +120,16 @@ final class MinimalEncoder {
   }
 
   ResultList encode(Version version) throws WriterException {
+    Version maxVersion = version != null ? version : getVersion(VersionSize.LARGE);
+    int inputLength = stringToEncode.length();
+    int rest = inputLength % 3;
+    long minBits = 4L + Mode.NUMERIC.getCharacterCountBits(maxVersion) +
+        (inputLength / 3L) * 10L + (rest == 1 ? 4 : rest == 2 ? 7 : 0);
+    if (minBits > Integer.MAX_VALUE || !Encoder.willFit((int) minBits, maxVersion, ecLevel)) {
+      throw new WriterException(version == null ? "Data too big for any version"
+                                                : "Data too big for version " + version);
+    }
+
     if (version == null) { // compute minimal encoding trying the three version sizes.
       Version[] versions = { getVersion(VersionSize.SMALL),
                              getVersion(VersionSize.MEDIUM),
@@ -141,9 +151,9 @@ final class MinimalEncoder {
       }
       return results[smallestResult];
     } else { // compute minimal encoding for a given version
-      ResultList result = encodeSpecificVersion(version);
-      if (!Encoder.willFit(result.getSize(), getVersion(getVersionSize(result.getVersion())), ecLevel)) {
-        throw new WriterException("Data too big for version" + version);
+      ResultList result = encodeSpecificVersion(version, true);
+      if (!Encoder.willFit(result.getSize(), version, ecLevel)) {
+        throw new WriterException("Data too big for version " + version);
       }
       return result;
     }
@@ -218,6 +228,26 @@ final class MinimalEncoder {
   }
 
   void addEdges(Version version, Edge[][][] edges, int from, Edge previous) {
+    int inputLength = stringToEncode.length();
+    if (from + 1 < inputLength &&
+        Character.isHighSurrogate(stringToEncode.charAt(from)) &&
+        Character.isLowSurrogate(stringToEncode.charAt(from + 1))) {
+      String pair = stringToEncode.substring(from, from + 2);
+      int start = 0;
+      int end = encoders.length();
+      int priorityEncoderIndex = encoders.getPriorityEncoderIndex();
+      if (priorityEncoderIndex >= 0 && encoders.canEncode(pair, priorityEncoderIndex)) {
+        start = priorityEncoderIndex;
+        end = priorityEncoderIndex + 1;
+      }
+      for (int i = start; i < end; i++) {
+        if (encoders.canEncode(pair, i)) {
+          addEdge(edges, from, new Edge(Mode.BYTE, from, i, 2, previous, version));
+        }
+      }
+      return;
+    }
+
     int start = 0;
     int end = encoders.length();
     int priorityEncoderIndex = encoders.getPriorityEncoderIndex();
@@ -236,7 +266,6 @@ final class MinimalEncoder {
       addEdge(edges, from, new Edge(Mode.KANJI, from, 0, 1, previous, version));
     }
 
-    int inputLength = stringToEncode.length();
     if (canEncode(Mode.ALPHANUMERIC, stringToEncode.charAt(from))) {
       addEdge(edges, from, new Edge(Mode.ALPHANUMERIC, from, 0, from + 1 >= inputLength ||
           !canEncode(Mode.ALPHANUMERIC, stringToEncode.charAt(from + 1)) ? 1 : 2, previous, version));
@@ -249,6 +278,10 @@ final class MinimalEncoder {
     }
   }
   ResultList encodeSpecificVersion(Version version) throws WriterException {
+    return encodeSpecificVersion(version, false);
+  }
+
+  private ResultList encodeSpecificVersion(Version version, boolean fixedVersion) throws WriterException {
 
     @SuppressWarnings("checkstyle:lineLength")
     /* A vertex represents a tuple of a position in the input, a mode and a character encoding where position 0
@@ -361,6 +394,9 @@ final class MinimalEncoder {
      */
 
     int inputLength = stringToEncode.length();
+    if (inputLength == 0) {
+      return new ResultList(version, new Edge(Mode.BYTE, 0, 0, 0, null, version), fixedVersion);
+    }
 
     // Array that represents vertices. There is a vertex for every character, encoding and mode. The vertex contains
     // a list of all edges that lead to it that have the same encoding and mode.
@@ -399,7 +435,7 @@ final class MinimalEncoder {
     if (minimalJ < 0) {
       throw new WriterException("Internal error: failed to encode \"" + stringToEncode + "\"");
     }
-    return new ResultList(version, edges[inputLength][minimalJ][minimalK]);
+    return new ResultList(version, edges[inputLength][minimalJ][minimalK], fixedVersion);
   }
 
   private final class Edge {
@@ -456,6 +492,10 @@ final class MinimalEncoder {
     private final Version version;
 
     ResultList(Version version, Edge solution) {
+      this(version, solution, false);
+    }
+
+    ResultList(Version version, Edge solution, boolean fixedVersion) {
       int length = 0;
       Edge current = solution;
       boolean containsECI = false;
@@ -496,37 +536,41 @@ final class MinimalEncoder {
         list.add(first.mode != Mode.ECI ? 0 : 1, new ResultNode(Mode.FNC1_FIRST_POSITION, 0, 0, 0));
       }
 
-      // set version to smallest version into which the bits fit.
-      int versionNumber = version.getVersionNumber();
-      int lowerLimit;
-      int upperLimit;
-      switch (getVersionSize(version)) {
-        case SMALL:
-          lowerLimit = 1;
-          upperLimit = 9;
-          break;
-        case MEDIUM:
-          lowerLimit = 10;
-          upperLimit = 26;
-          break;
-        case LARGE:
-        default:
-          lowerLimit = 27;
-          upperLimit = 40;
-          break;
+      if (fixedVersion) {
+        this.version = version;
+      } else {
+        // set version to smallest version into which the bits fit.
+        int versionNumber = version.getVersionNumber();
+        int lowerLimit;
+        int upperLimit;
+        switch (getVersionSize(version)) {
+          case SMALL:
+            lowerLimit = 1;
+            upperLimit = 9;
+            break;
+          case MEDIUM:
+            lowerLimit = 10;
+            upperLimit = 26;
+            break;
+          case LARGE:
+          default:
+            lowerLimit = 27;
+            upperLimit = 40;
+            break;
+        }
+        int size = getSize(version);
+        // increase version if needed
+        while (versionNumber < upperLimit && !Encoder.willFit(size, Version.getVersionForNumber(versionNumber),
+          ecLevel)) {
+          versionNumber++;
+        }
+        // shrink version if possible
+        while (versionNumber > lowerLimit && Encoder.willFit(size, Version.getVersionForNumber(versionNumber - 1),
+          ecLevel)) {
+          versionNumber--;
+        }
+        this.version = Version.getVersionForNumber(versionNumber);
       }
-      int size = getSize(version);
-      // increase version if needed
-      while (versionNumber < upperLimit && !Encoder.willFit(size, Version.getVersionForNumber(versionNumber),
-        ecLevel)) {
-        versionNumber++;
-      }
-      // shrink version if possible
-      while (versionNumber > lowerLimit && Encoder.willFit(size, Version.getVersionForNumber(versionNumber - 1),
-        ecLevel)) {
-        versionNumber--;
-      }
-      this.version = Version.getVersionForNumber(versionNumber);
     }
 
     /**
@@ -626,9 +670,10 @@ final class MinimalEncoder {
        */
       private void getBits(BitArray bits) throws WriterException {
         bits.appendBits(mode.getBits(), 4);
-        if (characterLength > 0) {
+        int countBits = mode.getCharacterCountBits(version);
+        if (countBits > 0) {
           int length = getCharacterCountIndicator();
-          bits.appendBits(length, mode.getCharacterCountBits(version));
+          bits.appendBits(length, countBits);
         }
         if (mode == Mode.ECI) {
           bits.appendBits(encoders.getECIValue(charsetEncoderIndex), 8);

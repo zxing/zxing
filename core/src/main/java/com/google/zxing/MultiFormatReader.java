@@ -180,13 +180,13 @@ public final class MultiFormatReader implements Reader {
       }
       if (hints != null && hints.containsKey(DecodeHintType.ALSO_INVERTED)) {
         // Calling all readers again with inverted image
-        image.getBlackMatrix().flip();
+        BinaryBitmap inverted = image.invert();
         for (Reader reader : readers) {
           if (Thread.currentThread().isInterrupted()) {
             throw NotFoundException.getNotFoundInstance();
           }
           try {
-            return reader.decode(image, hints);
+            return reader.decode(inverted, hints);
           } catch (ReaderException re) {
             // continue
           }

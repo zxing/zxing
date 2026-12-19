@@ -29,6 +29,7 @@ import com.google.zxing.pdf417.PDF417Writer;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -69,6 +70,30 @@ public final class MinimalECIInputTestCase extends Assert {
     }
 
     // Round-trip through PDF417 with AUTO_ECI
+    Map<EncodeHintType,Object> pdfHints = new EnumMap<>(EncodeHintType.class);
+    pdfHints.put(EncodeHintType.PDF417_AUTO_ECI, Boolean.TRUE);
+    pdfHints.put(EncodeHintType.MARGIN, 10);
+    BitMatrix pdf = new PDF417Writer().encode(payload, BarcodeFormat.PDF_417, 200, 100, pdfHints);
+    assertEquals(payload, new PDF417Reader().decode(toBitmap(pdf, 1, 0)).getText());
+  }
+
+  @Test
+  public void testSurrogatePairAndEmptyStringWithUtfPriority() throws Exception {
+    // Empty string with UTF-8 priority must not crash with StringIndexOutOfBoundsException
+    MinimalECIInput empty = new MinimalECIInput("", StandardCharsets.UTF_8, -1);
+    assertEquals(0, empty.length());
+
+    // Supplementary Unicode code point (U+1F600 grinning face, surrogate pair \uD83D\uDE00)
+    String payload = "hi\uD83D\uDE00!";
+    MinimalECIInput input = new MinimalECIInput(payload, null, -1);
+    assertTrue(input.length() > payload.length());
+
+    // Round-trip through Data Matrix compact mode and PDF417 AUTO_ECI
+    Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+    Map<EncodeHintType,Object> dmHints = Collections.singletonMap(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    BitMatrix dm = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, dmHints);
+    assertEquals(payload, new DataMatrixReader().decode(toBitmap(dm, 4, 4), pureHints).getText());
+
     Map<EncodeHintType,Object> pdfHints = new EnumMap<>(EncodeHintType.class);
     pdfHints.put(EncodeHintType.PDF417_AUTO_ECI, Boolean.TRUE);
     pdfHints.put(EncodeHintType.MARGIN, 10);

@@ -288,6 +288,41 @@ public final class DecodedBitStreamParserTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testStructuredAppendHeaderSkipped() throws Exception {
+    // 233 (SA), seq indicator 230 (looks like C40 latch!), file ID (129, 254) (129 looks like PAD!), payload "AB"
+    byte[] bytes = {
+        (byte) 233, (byte) 230, (byte) 129, (byte) 254,
+        (byte) ('A' + 1), (byte) ('B' + 1)
+    };
+    assertEquals("AB", DecodedBitStreamParser.decode(bytes).getText());
+
+    // SA followed immediately by FNC1 (232) is GS1 DataMatrix (]d2)
+    byte[] gs1Sa = {
+        (byte) 233, (byte) 0x11, (byte) 10, (byte) 20,
+        (byte) 232, (byte) (1 + 130), (byte) ('A' + 1)
+    };
+    Map<DecodeHintType,?> gs1Hints = Collections.singletonMap(DecodeHintType.ASSUME_GS1, Boolean.TRUE);
+    DecoderResult gs1Result = DecodedBitStreamParser.decode(gs1Sa, gs1Hints);
+    assertEquals("]d201A", gs1Result.getText());
+    assertEquals(2, gs1Result.getSymbologyModifier());
+
+    // Truncated or invalid file ID bytes rejected
+    byte[][] invalid = {
+        {(byte) 233, 1, 2},
+        {(byte) 233, 1, 0, 2},
+        {(byte) 233, 1, 2, (byte) 255}
+    };
+    for (byte[] bad : invalid) {
+      try {
+        DecodedBitStreamParser.decode(bad);
+        fail("Expected FormatException for malformed Structured Append");
+      } catch (FormatException expected) {
+        // expected
+      }
+    }
+  }
+
   private static byte randomize255State(int value, int codewordPosition) {
     int pseudoRandomNumber = ((149 * codewordPosition) % 255) + 1;
     int tempVariable = value + pseudoRandomNumber;
