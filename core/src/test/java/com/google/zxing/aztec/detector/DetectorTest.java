@@ -24,6 +24,8 @@ import com.google.zxing.aztec.encoder.AztecCode;
 import com.google.zxing.aztec.encoder.Encoder;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.DecoderResult;
+import com.google.zxing.common.reedsolomon.GenericGF;
+import com.google.zxing.common.reedsolomon.ReedSolomonEncoder;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -57,6 +59,54 @@ public final class DetectorTest extends Assert {
   public void testErrorInParameterLocatorNotCompact() throws Exception {
     String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYabcdefghijklmnopqrstuvwxyz";
     testErrorInParameterLocator(alphabet + alphabet + alphabet);
+  }
+
+  @Test
+  public void testReaderInitResetAcrossDetections() throws Exception {
+    AztecCode normal = Encoder.encode("X", 25, Encoder.DEFAULT_AZTEC_LAYERS);
+    BitMatrix readerInitRaw = clone(normal.getMatrix());
+    int center = readerInitRaw.getWidth() / 2;
+
+    // Compact mode message for layers=1 (00), messageSizeInWords=33 (100000 -> dataMsb=1 -> readerInit=true)
+    int[] modeWords = {0b0010, 0b0000, 0, 0, 0, 0, 0};
+    new ReedSolomonEncoder(GenericGF.AZTEC_PARAM).encode(modeWords, 5);
+    boolean[] modeBits = new boolean[28];
+    for (int i = 0; i < 7; i++) {
+      for (int bit = 0; bit < 4; bit++) {
+        modeBits[i * 4 + bit] = ((modeWords[i] >> (3 - bit)) & 1) != 0;
+      }
+    }
+    for (int i = 0; i < 7; i++) {
+      int offset = center - 3 + i;
+      if (modeBits[i]) {
+        readerInitRaw.set(offset, center - 5);
+      }
+      if (modeBits[i + 7]) {
+        readerInitRaw.set(center + 5, offset);
+      }
+      if (modeBits[20 - i]) {
+        readerInitRaw.set(offset, center + 5);
+      }
+      if (modeBits[27 - i]) {
+        readerInitRaw.set(center - 5, offset);
+      }
+    }
+
+    BitMatrix sharedMatrix = makeLarger(readerInitRaw, 3);
+    Detector detector = new Detector(sharedMatrix);
+    assertTrue(detector.detect(false).isReaderInit());
+
+    // Replace matrix contents with a non-reader-init symbol and reuse the same Detector instance
+    BitMatrix normalScaled = makeLarger(normal.getMatrix(), 3);
+    sharedMatrix.clear();
+    for (int y = 0; y < normalScaled.getHeight(); y++) {
+      for (int x = 0; x < normalScaled.getWidth(); x++) {
+        if (normalScaled.get(x, y)) {
+          sharedMatrix.set(x, y);
+        }
+      }
+    }
+    assertFalse(detector.detect(false).isReaderInit());
   }
 
   // Test that we can tolerate errors in the parameter locator bits

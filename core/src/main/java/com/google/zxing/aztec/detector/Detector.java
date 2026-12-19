@@ -161,6 +161,7 @@ public final class Detector {
     // If the most significant bit of D is set and D exceeds the capacity of L data layers,
     // this symbols is identified as a reader initialization symbol and the most significant
     // bit of D is cleared.
+    readerInit = false;
     if (dataMsb == 1) {
       int codewordSize;
       if (nbLayers <= 2) {
