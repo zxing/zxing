@@ -30,7 +30,7 @@ public final class URIResultParser extends ResultParser {
   private static final Pattern ALLOWED_URI_CHARS_PATTERN =
       Pattern.compile("[-._~:/?#\\[\\]@!$&'()*+,;=%A-Za-z0-9]+");
   // See http://www.ietf.org/rfc/rfc2396.txt
-  private static final Pattern URL_WITH_PROTOCOL_PATTERN = Pattern.compile("[a-zA-Z][a-zA-Z0-9+-.]+:");
+  private static final Pattern URL_WITH_PROTOCOL_PATTERN = Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]+:");
   private static final Pattern URL_WITHOUT_PROTOCOL_PATTERN = Pattern.compile(
       "([a-zA-Z0-9\\-]+\\.){1,6}[a-zA-Z]{2,}" + // host name elements; allow up to say 6 domain elements
       "(:\\d{1,5})?" + // maybe port
@@ -42,7 +42,12 @@ public final class URIResultParser extends ResultParser {
     // We specifically handle the odd "URL" scheme here for simplicity and add "URI" for fun
     // Assume anything starting this way really means to be a URI
     if (rawText.startsWith("URL:") || rawText.startsWith("URI:")) {
-      return new URIParsedResult(rawText.substring(4).trim(), null);
+      String uri = rawText.substring(4).trim();
+      URIParsedResult parsed = new URIParsedResult(uri, null);
+      if (isPossiblyMaliciousURI(uri) || isPossiblyMaliciousURI(parsed.getURI())) {
+        return null;
+      }
+      return parsed;
     }
     rawText = rawText.trim();
     if (!isBasicallyValidURI(rawText) || isPossiblyMaliciousURI(rawText)) {

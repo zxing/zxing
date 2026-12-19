@@ -25,7 +25,7 @@ public final class BookmarkDoCoMoResultParser extends AbstractDoCoMoResultParser
 
   @Override
   public URIParsedResult parse(Result result) {
-    String rawText = result.getText();
+    String rawText = getMassagedText(result);
     if (!rawText.startsWith("MEBKM:")) {
       return null;
     }
@@ -34,8 +34,15 @@ public final class BookmarkDoCoMoResultParser extends AbstractDoCoMoResultParser
     if (rawUri == null) {
       return null;
     }
-    String uri = rawUri[0];
-    return URIResultParser.isBasicallyValidURI(uri) ? new URIParsedResult(uri, title) : null;
+    String uri = rawUri[0].trim();
+    if (!URIResultParser.isBasicallyValidURI(uri)) {
+      return null;
+    }
+    URIParsedResult parsed = new URIParsedResult(uri, title);
+    if (URIResultParser.isPossiblyMaliciousURI(uri) || URIResultParser.isPossiblyMaliciousURI(parsed.getURI())) {
+      return null;
+    }
+    return parsed;
   }
 
 }

@@ -76,19 +76,19 @@ public final class CalendarParsedResult extends ParsedResult {
       throw new IllegalArgumentException(pe.toString());
     }
 
+    this.startAllDay = startString.length() == 8;
     if (endString == null) {
       long durationMS = parseDurationMS(durationString);
       end = durationMS < 0L ? -1L : start + durationMS;
+      this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
       try {
         this.end = parseDate(endString);
       } catch (ParseException pe) {
         throw new IllegalArgumentException(pe.toString());
       }
+      this.endAllDay = endString.length() == 8;
     }
-
-    this.startAllDay = startString.length() == 8;
-    this.endAllDay = endString != null && endString.length() == 8;
 
     this.location = location;
     this.organizer = organizer;
@@ -232,17 +232,23 @@ public final class CalendarParsedResult extends ParsedResult {
       return -1L;
     }
     Matcher m = RFC2445_DURATION.matcher(durationString);
-    if (!m.matches()) {
+    if (!m.matches() || durationString.charAt(durationString.length() - 1) == 'T') {
       return -1L;
     }
     long durationMS = 0L;
+    boolean hasField = false;
     for (int i = 0; i < RFC2445_DURATION_FIELD_UNITS.length; i++) {
       String fieldValue = m.group(i + 1);
       if (fieldValue != null) {
-        durationMS += RFC2445_DURATION_FIELD_UNITS[i] * Integer.parseInt(fieldValue);
+        hasField = true;
+        try {
+          durationMS += RFC2445_DURATION_FIELD_UNITS[i] * Integer.parseInt(fieldValue);
+        } catch (NumberFormatException ignored) {
+          return -1L;
+        }
       }
     }
-    return durationMS;
+    return hasField ? durationMS : -1L;
   }
 
   private static long parseDateTimeString(String dateTimeString, String pattern, TimeZone timeZone)

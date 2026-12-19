@@ -186,45 +186,35 @@ public final class ExpandedProductResultParser extends ResultParser {
 
   private static String findAIvalue(int i, String rawText) {
     char c = rawText.charAt(i);
-    // First character must be a open parenthesis.If not, ERROR
+    // First character must be an open parenthesis. If not, ERROR
     if (c != '(') {
       return null;
     }
 
-    CharSequence rawTextAux = rawText.substring(i + 1);
-
-    StringBuilder buf = new StringBuilder();
-    for (int index = 0; index < rawTextAux.length(); index++) {
-      char currentChar = rawTextAux.charAt(index);
+    int length = rawText.length();
+    int start = i + 1;
+    for (int index = start; index < length; index++) {
+      char currentChar = rawText.charAt(index);
       if (currentChar == ')') {
-        return buf.toString();
+        return index > start ? rawText.substring(start, index) : null;
       }
       if (currentChar < '0' || currentChar > '9') {
         return null;
       }
-      buf.append(currentChar);
     }
     // no closing parenthesis, so this is not a valid AI
     return null;
   }
 
   private static String findValue(int i, String rawText) {
-    StringBuilder buf = new StringBuilder();
-    String rawTextAux = rawText.substring(i);
-
-    for (int index = 0; index < rawTextAux.length(); index++) {
-      char c = rawTextAux.charAt(index);
-      if (c == '(') {
-        // We look for a new AI. If it doesn't exist (ERROR), we continue
-        // with the iteration
-        if (findAIvalue(index, rawTextAux) != null) {
-          break;
-        }
-        buf.append('(');
-      } else {
-        buf.append(c);
+    int length = rawText.length();
+    int index = i;
+    while (index < length) {
+      if (rawText.charAt(index) == '(' && findAIvalue(index, rawText) != null) {
+        break;
       }
+      index++;
     }
-    return buf.toString();
+    return rawText.substring(i, index);
   }
 }

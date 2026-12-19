@@ -33,6 +33,9 @@ public final class URIParsedResultTestCase extends Assert {
     doTest("MEBKM:URL:google.com;;", "http://google.com", null);
     doTest("MEBKM:URL:http://google.com;;", "http://google.com", null);
     doTest("MEBKM:URL:google.com;TITLE:Google;", "http://google.com", "Google");
+    doTest("\ufeffMEBKM:URL:google.com;TITLE:Google;", "http://google.com", "Google");
+    doTestNotUri("MEBKM:URL:http://google.com@evil.com;;");
+    doTestNotUri("MEBKM:URL:user@evil.com;;");
   }
 
   @SuppressWarnings("checkstyle:lineLength")
@@ -49,6 +52,9 @@ public final class URIParsedResultTestCase extends Assert {
     // A bare host followed by '#' is not recognized as a URI, so the fragment case uses the URL: prefix
     doTest("URL:google.com#a:b", "http://google.com#a:b", null);
     doTest("google.com:8080/a:b", "http://google.com:8080/a:b", null);
+    doTest("google.com:8080?q=1", "http://google.com:8080?q=1", null);
+    doTest("google.com:8080#frag", "http://google.com:8080#frag", null);
+    doTest("URL:google.com:8080#frag", "http://google.com:8080#frag", null);
     doTest("http://google.com/a:b", "http://google.com/a:b", null);
     doTest("https://www.google.com/calendar/hosted/google.com/embed?mode=AGENDA&force_login=true&src=google.com_726f6f6d5f6265707075@resource.calendar.google.com",
            "https://www.google.com/calendar/hosted/google.com/embed?mode=AGENDA&force_login=true&src=google.com_726f6f6d5f6265707075@resource.calendar.google.com",
@@ -70,6 +76,14 @@ public final class URIParsedResultTestCase extends Assert {
     doTestNotUri("12756.501");
     doTestNotUri("google.50");
     doTestNotUri("foo.bar.bing.baz.foo.bar.bing.baz");
+    // Comma is not a valid RFC 3986 URI scheme character
+    doTestNotUri("foo,bar:baz");
+    doTestNotUri("A,B:123");
+    // URL:/URI: and URLTO: must also reject malicious URIs (including post-massage user@host)
+    doTestNotUri("URL:http://google.com@evil.com");
+    doTestNotUri("URI:user@evil.com");
+    doTestNotUri("URLTO:title:http://google.com@evil.com");
+    doTestNotUri("URLTO:title:user@evil.com");
   }
 
   // A long run of characters that never forms a URI at the start must be rejected quickly;

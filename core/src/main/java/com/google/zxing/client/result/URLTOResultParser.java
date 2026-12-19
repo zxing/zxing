@@ -38,8 +38,12 @@ public final class URLTOResultParser extends ResultParser {
       return null;
     }
     String title = titleEnd <= 6 ? null : rawText.substring(6, titleEnd);
-    String uri = rawText.substring(titleEnd + 1);
-    return new URIParsedResult(uri, title);
+    String uri = rawText.substring(titleEnd + 1).trim();
+    URIParsedResult parsed = new URIParsedResult(uri, title);
+    if (URIResultParser.isPossiblyMaliciousURI(uri) || URIResultParser.isPossiblyMaliciousURI(parsed.getURI())) {
+      return null;
+    }
+    return parsed;
   }
 
 }

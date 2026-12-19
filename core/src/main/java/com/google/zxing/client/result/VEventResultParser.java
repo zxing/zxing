@@ -35,26 +35,31 @@ public final class VEventResultParser extends ResultParser {
     if (vEventStart < 0) {
       return null;
     }
+    int vEventEnd = rawText.indexOf("END:VEVENT", vEventStart);
+    String vEventText = vEventEnd < 0
+        ? rawText.substring(vEventStart)
+        : rawText.substring(vEventStart, vEventEnd);
+    vEventText = stripValarms(vEventText);
 
-    String summary = matchSingleVCardPrefixedField("SUMMARY", rawText);
-    String start = matchSingleVCardPrefixedField("DTSTART", rawText);
+    String summary = matchSingleVCardPrefixedField("SUMMARY", vEventText);
+    String start = matchSingleVCardPrefixedField("DTSTART", vEventText);
     if (start == null) {
       return null;
     }
-    String end = matchSingleVCardPrefixedField("DTEND", rawText);
-    String duration = matchSingleVCardPrefixedField("DURATION", rawText);
-    String location = matchSingleVCardPrefixedField("LOCATION", rawText);
-    String organizer = stripMailto(matchSingleVCardPrefixedField("ORGANIZER", rawText));
+    String end = matchSingleVCardPrefixedField("DTEND", vEventText);
+    String duration = matchSingleVCardPrefixedField("DURATION", vEventText);
+    String location = matchSingleVCardPrefixedField("LOCATION", vEventText);
+    String organizer = stripMailto(matchSingleVCardPrefixedField("ORGANIZER", vEventText));
 
-    String[] attendees = matchVCardPrefixedField("ATTENDEE", rawText);
+    String[] attendees = matchVCardPrefixedField("ATTENDEE", vEventText);
     if (attendees != null) {
       for (int i = 0; i < attendees.length; i++) {
         attendees[i] = stripMailto(attendees[i]);
       }
     }
-    String description = matchSingleVCardPrefixedField("DESCRIPTION", rawText);
+    String description = matchSingleVCardPrefixedField("DESCRIPTION", vEventText);
 
-    String geoString = matchSingleVCardPrefixedField("GEO", rawText);
+    String geoString = matchSingleVCardPrefixedField("GEO", vEventText);
     double latitude;
     double longitude;
     if (geoString == null) {
@@ -69,6 +74,9 @@ public final class VEventResultParser extends ResultParser {
         latitude = Double.parseDouble(geoString.substring(0, semicolon));
         longitude = Double.parseDouble(geoString.substring(semicolon + 1));
       } catch (NumberFormatException ignored) {
+        return null;
+      }
+      if (!(latitude >= -90.0 && latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0)) {
         return null;
       }
     }
@@ -106,6 +114,26 @@ public final class VEventResultParser extends ResultParser {
       result[i] = values.get(i).get(0);
     }
     return result;
+  }
+
+  private static String stripValarms(String text) {
+    int alarmStart = text.indexOf("BEGIN:VALARM");
+    if (alarmStart < 0) {
+      return text;
+    }
+    StringBuilder sb = new StringBuilder(text.length());
+    int pos = 0;
+    while (alarmStart >= 0) {
+      sb.append(text, pos, alarmStart);
+      int alarmEnd = text.indexOf("END:VALARM", alarmStart);
+      if (alarmEnd < 0) {
+        return sb.toString();
+      }
+      pos = alarmEnd + "END:VALARM".length();
+      alarmStart = text.indexOf("BEGIN:VALARM", pos);
+    }
+    sb.append(text, pos, text.length());
+    return sb.toString();
   }
 
   private static String stripMailto(String s) {
