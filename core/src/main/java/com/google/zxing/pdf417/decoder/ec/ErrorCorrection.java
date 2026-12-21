@@ -29,6 +29,21 @@ import com.google.zxing.ChecksumException;
  */
 public final class ErrorCorrection {
 
+  /**
+   * Number of error-correction codewords reserved for error detection (misdecode protection),
+   * matching PDF417's 2 error-detection codewords (ISO/IEC 15438): ensures EC level 0 (2 EC
+   * codewords) performs error detection only and bounds false-correction probability to O(1 / 929^2)
+   * whenever erasures are used or {@code numECCodewords < MIN_UNRESERVED_EC_CODEWORDS}.
+   */
+  private static final int MISDECODE_PROTECTION = 2;
+
+  /**
+   * Minimum EC codeword count (EC level 2) at which pure-error decoding (0 erasures) retains full
+   * {@code numECCodewords / 2} capacity without a misdecode reserve, since {@code >= 4} unknown
+   * errors already carry a {@code 1 / v!} combinatorial factor.
+   */
+  private static final int MIN_UNRESERVED_EC_CODEWORDS = 8;
+
   private final ModulusGF field;
 
   public ErrorCorrection() {
@@ -36,6 +51,11 @@ public final class ErrorCorrection {
   }
 
   /**
+   * Decodes and corrects errors and known erasures in-place. Reserves {@value #MISDECODE_PROTECTION}
+   * error-correction codewords for error detection (so {@code 2 * errors + erasures <= numECCodewords - 2})
+   * whenever erasures are used or {@code numECCodewords < 8} (EC levels 0 and 1); pure-error decoding
+   * at EC levels 2 and above retains full {@code numECCodewords / 2} error-correction capacity.
+   *
    * @param received received codewords
    * @param numECCodewords number of those codewords used for EC
    * @param erasures location of erasures
@@ -60,6 +80,12 @@ public final class ErrorCorrection {
       }
     }
 
+    boolean hasErasures = erasures != null && erasures.length > 0;
+    int maxCorrectionCapacity =
+        (hasErasures || numECCodewords < MIN_UNRESERVED_EC_CODEWORDS)
+            ? numECCodewords - MISDECODE_PROTECTION
+            : numECCodewords;
+
     int[] S = null;
     int order = field.getSize() - 1;
     for (int i = numECCodewords; i > 0; i--) {
@@ -73,12 +99,19 @@ public final class ErrorCorrection {
     }
 
     if (S == null) {
+      if (hasErasures) {
+        validateErasures(erasures, received.length, maxCorrectionCapacity);
+      }
       return 0;
+    }
+
+    if (maxCorrectionCapacity <= 0) {
+      throw ChecksumException.getChecksumInstance();
     }
 
     int numErasures = 0;
     ModulusPoly erasureLocator = field.getOne();
-    if (erasures != null && erasures.length > 0) {
+    if (hasErasures) {
       boolean[] seen = new boolean[received.length];
       for (int erasure : erasures) {
         if (erasure < 0 || erasure >= received.length) {
@@ -89,7 +122,7 @@ public final class ErrorCorrection {
         }
         seen[erasure] = true;
         numErasures++;
-        if (numErasures > numECCodewords) {
+        if (numErasures > maxCorrectionCapacity) {
           throw ChecksumException.getChecksumInstance();
         }
         int b = field.exp(received.length - 1 - erasure);
@@ -104,8 +137,8 @@ public final class ErrorCorrection {
       syndrome = modXPower(syndrome.multiply(erasureLocator), numECCodewords);
     }
 
-    ModulusPoly[] lambdaOmega =
-        runEuclideanAlgorithm(field.buildMonomial(numECCodewords, 1), syndrome, numECCodewords, numErasures);
+    ModulusPoly[] lambdaOmega = runEuclideanAlgorithm(
+        field.buildMonomial(numECCodewords, 1), syndrome, numECCodewords, numErasures, maxCorrectionCapacity);
     ModulusPoly lambda = lambdaOmega[0];
     ModulusPoly omega = lambdaOmega[1];
     ModulusPoly sigma = numErasures > 0 ? lambda.multiply(erasureLocator) : lambda;
@@ -134,6 +167,28 @@ public final class ErrorCorrection {
     return correctedCount;
   }
 
+  private static void validateErasures(int[] erasures, int receivedLength, int maxCorrectionCapacity)
+      throws ChecksumException {
+    if (maxCorrectionCapacity <= 0) {
+      throw ChecksumException.getChecksumInstance();
+    }
+    boolean[] seen = new boolean[receivedLength];
+    int numErasures = 0;
+    for (int erasure : erasures) {
+      if (erasure < 0 || erasure >= receivedLength) {
+        throw ChecksumException.getChecksumInstance();
+      }
+      if (seen[erasure]) {
+        continue;
+      }
+      seen[erasure] = true;
+      numErasures++;
+      if (numErasures > maxCorrectionCapacity) {
+        throw ChecksumException.getChecksumInstance();
+      }
+    }
+  }
+
   private ModulusPoly modXPower(ModulusPoly poly, int power) {
     int[] coeffs = poly.getCoefficients();
     if (coeffs.length <= power) {
@@ -144,7 +199,11 @@ public final class ErrorCorrection {
     return new ModulusPoly(field, truncated);
   }
 
-  private ModulusPoly[] runEuclideanAlgorithm(ModulusPoly a, ModulusPoly b, int R, int numErasures)
+  private ModulusPoly[] runEuclideanAlgorithm(ModulusPoly a,
+                                              ModulusPoly b,
+                                              int R,
+                                              int numErasures,
+                                              int maxCorrectionCapacity)
       throws ChecksumException {
     // a is x^R (degree R) and b is the (erasure-modified) syndrome polynomial (degree < R)
     if (a.getDegree() < b.getDegree()) {
@@ -183,6 +242,10 @@ public final class ErrorCorrection {
       t = tLastLast.subtract(q.multiply(tLast));
     }
 
+    if (2 * t.getDegree() + numErasures > maxCorrectionCapacity) {
+      throw ChecksumException.getChecksumInstance();
+    }
+
     int sigmaTildeAtZero = t.getCoefficient(0);
     if (sigmaTildeAtZero == 0) {
       throw ChecksumException.getChecksumInstance();
@@ -191,9 +254,6 @@ public final class ErrorCorrection {
     int inverse = field.inverse(sigmaTildeAtZero);
     ModulusPoly lambda = t.multiply(inverse);
     ModulusPoly omega = r.multiply(inverse);
-    if (2 * lambda.getDegree() + numErasures > R) {
-      throw ChecksumException.getChecksumInstance();
-    }
     return new ModulusPoly[]{lambda, omega};
   }
 

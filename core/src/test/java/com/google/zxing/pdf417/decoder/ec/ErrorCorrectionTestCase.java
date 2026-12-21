@@ -40,7 +40,8 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
   private static final int ECC_BYTES = PDF417_TEST_WITH_EC.length - PDF417_TEST.length;
   private static final int ERROR_LIMIT = ECC_BYTES;
   private static final int MAX_ERRORS = ERROR_LIMIT / 2;
-  private static final int MAX_ERASURES = ERROR_LIMIT;
+  private static final int ERASURE_CAPACITY = ECC_BYTES - 2;
+  private static final int MAX_ERASURES = ERASURE_CAPACITY;
 
   private final ErrorCorrection ec = new ErrorCorrection();
 
@@ -111,9 +112,12 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
   @Test
   public void testErrorsAndErasuresBoundary() throws ChecksumException {
     Random random = getRandom();
-    // Test every erasure count from 0 to MAX_ERASURES at the exact capacity 2v + e <= ECC_BYTES
+    // Test every erasure count from 0 to MAX_ERASURES:
+    // pure errors (e = 0) allow 2v <= ECC_BYTES; erasure-assisted decoding reserves 2 EC codewords
+    // so 2v + e <= ERASURE_CAPACITY.
     for (int e = 0; e <= MAX_ERASURES; e++) {
-      int maxUnknownErrors = (ECC_BYTES - e) / 2;
+      int capacity = e == 0 ? ECC_BYTES : ERASURE_CAPACITY;
+      int maxUnknownErrors = (capacity - e) / 2;
       for (int trial = 0; trial < 3; trial++) {
         int[] received = PDF417_TEST_WITH_EC.clone();
         int[] erasures = erase(received, e, random);
@@ -126,8 +130,9 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
   @Test
   public void testErrorsAndErasuresOverCapacityRejected() {
     Random random = getRandom();
-    for (int e : new int[] { 1, 2, 5, 6, MAX_ERASURES - 3, MAX_ERASURES - 2, MAX_ERASURES - 1 }) {
-      int tooManyErrors = (ECC_BYTES - e) / 2 + 1;
+    for (int e : new int[] { 0, 1, 2, 5, 6, MAX_ERASURES - 3, MAX_ERASURES - 2, MAX_ERASURES - 1, MAX_ERASURES }) {
+      int capacity = e == 0 ? ECC_BYTES : ERASURE_CAPACITY;
+      int tooManyErrors = (capacity - e) / 2 + 1;
       int[] received = PDF417_TEST_WITH_EC.clone();
       int[] erasures = erase(received, e, random);
       corruptDisjoint(received, erasures, tooManyErrors, random);
@@ -137,6 +142,125 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
         fail("Should have rejected e=" + e + ", v=" + tooManyErrors);
       } catch (ChecksumException expected) {
         assertArrayEquals("received array must not be mutated on failure", original, received);
+      }
+    }
+  }
+
+  @Test
+  public void testMisdecodeReserveRejectsOverCapacityRepeatedly() {
+    // Regression test for issue #2230: without a misdecode reserve, e = ECC_BYTES - 2 with >= 2
+    // unknown errors is falsely accepted ~5% of the time on this 112-codeword block.
+    Random random = getRandom();
+    for (int[] config : new int[][] { { 62, 1 }, { 62, 2 }, { 62, 3 }, { 60, 2 }, { 60, 3 }, { 60, 4 } }) {
+      int e = config[0];
+      int v = config[1];
+      for (int trial = 0; trial < 500; trial++) {
+        int[] received = PDF417_TEST_WITH_EC.clone();
+        int[] erasures = erase(received, e, random);
+        corruptDisjoint(received, erasures, v, random);
+        int[] original = received.clone();
+        try {
+          ec.decode(received, ECC_BYTES, erasures);
+          fail("Should have rejected e=" + e + ", v=" + v + " on trial " + trial);
+        } catch (ChecksumException expected) {
+          assertArrayEquals("received array must not be mutated on failure", original, received);
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testECLevel0AndLevel1Limits() throws ChecksumException {
+    // EC level 0 (R = 2): error detection only; 0 errors/erasures allowed
+    int[] level0 = buildZeroSyndromeCodeword(24, 2);
+    int[] clean = level0.clone();
+    assertEquals(0, ec.decode(clean, 2, null));
+    assertArrayEquals(level0, clean);
+    assertEquals(0, ec.decode(clean, 2, new int[0]));
+
+    // 1 unknown error at EC level 0 must be rejected
+    int[] level0OneError = level0.clone();
+    level0OneError[5] = (level0OneError[5] + 1) % ModulusGF.PDF417_GF.getSize();
+    int[] level0OneErrorOrig = level0OneError.clone();
+    try {
+      ec.decode(level0OneError, 2, null);
+      fail("Expected ChecksumException for 1 error at EC level 0");
+    } catch (ChecksumException expected) {
+      assertArrayEquals(level0OneErrorOrig, level0OneError);
+    }
+
+    // 1 erasure at EC level 0 must be rejected (both corrupted and untouched/zero-syndrome)
+    int[] level0OneErasure = level0.clone();
+    level0OneErasure[5] = (level0OneErasure[5] + 1) % ModulusGF.PDF417_GF.getSize();
+    try {
+      ec.decode(level0OneErasure, 2, new int[] { 5 });
+      fail("Expected ChecksumException for 1 corrupted erasure at EC level 0");
+    } catch (ChecksumException expected) {
+      // expected
+    }
+    try {
+      ec.decode(level0.clone(), 2, new int[] { 5 });
+      fail("Expected ChecksumException for 1 zero-syndrome erasure at EC level 0");
+    } catch (ChecksumException expected) {
+      // expected
+    }
+
+    // EC level 1 (R = 4): capacity = 2 (1 error or 2 erasures)
+    int[] level1 = buildZeroSyndromeCodeword(24, 4);
+    Random random = getRandom();
+    for (int e = 0; e <= 2; e++) {
+      int maxV = (2 - e) / 2;
+      int[] received = level1.clone();
+      int[] erasures = erase(received, e, random);
+      corruptDisjoint(received, erasures, maxV, random);
+      ec.decode(received, 4, erasures);
+      assertArrayEquals(level1, received);
+    }
+    // Over capacity at EC level 1: 2 errors, 2 erasures + 1 error, and 3 erasures must all fail
+    for (int[] over : new int[][] { { 0, 2 }, { 1, 1 }, { 2, 1 }, { 3, 0 } }) {
+      int[] received = level1.clone();
+      int[] erasures = erase(received, over[0], random);
+      corruptDisjoint(received, erasures, over[1], random);
+      int[] original = received.clone();
+      try {
+        ec.decode(received, 4, erasures);
+        fail("Expected ChecksumException for EC level 1 with e=" + over[0] + ", v=" + over[1]);
+      } catch (ChecksumException expected) {
+        assertArrayEquals(original, received);
+      }
+    }
+  }
+
+  @Test
+  public void testZeroSyndromeErasureValidation() throws ChecksumException {
+    // Valid codeword with <= MAX_ERASURES unique valid erasures (including duplicates) succeeds with 0 corrections
+    int[] validErasures = new int[MAX_ERASURES + 5];
+    for (int i = 0; i < validErasures.length; i++) {
+      validErasures[i] = i % MAX_ERASURES;
+    }
+    int[] received = PDF417_TEST_WITH_EC.clone();
+    assertEquals(0, ec.decode(received, ECC_BYTES, validErasures));
+    assertArrayEquals(PDF417_TEST_WITH_EC, received);
+
+    // Zero-syndrome codeword with > MAX_ERASURES unique erasures must be rejected
+    int[] tooManyErasures = new int[MAX_ERASURES + 1];
+    for (int i = 0; i < tooManyErasures.length; i++) {
+      tooManyErasures[i] = i;
+    }
+    try {
+      ec.decode(new int[PDF417_TEST_WITH_EC.length], ECC_BYTES, tooManyErasures);
+      fail("Expected ChecksumException for > MAX_ERASURES on zero-syndrome codeword");
+    } catch (ChecksumException expected) {
+      // expected
+    }
+
+    // Zero-syndrome codeword with out-of-bounds erasure index must be rejected
+    for (int badIndex : new int[] { -1, PDF417_TEST_WITH_EC.length }) {
+      try {
+        ec.decode(PDF417_TEST_WITH_EC.clone(), ECC_BYTES, new int[] { badIndex });
+        fail("Expected ChecksumException for out-of-bounds erasure " + badIndex);
+      } catch (ChecksumException expected) {
+        // expected
       }
     }
   }
@@ -160,12 +284,14 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
 
   @Test
   public void testSmallECCodewordsOddEvenBoundaries() throws ChecksumException {
-    // Verify EC level 2 (R = 8) across all (e, v) with 2v + e <= 8 (including e = 5, v = 1)
+    // Verify EC level 2 (R = 8): pure errors (e = 0) allow v <= 4; erasure-assisted decoding
+    // reserves 2 EC codewords so 2v + e <= 6 (including e = 3, v = 1)
     int r = 8;
+    int erasureCapacity = r - 2;
     int[] validCodeword = buildZeroSyndromeCodeword(24, r);
     Random random = getRandom();
-    for (int e = 0; e <= r; e++) {
-      int maxV = (r - e) / 2;
+    for (int e = 0; e <= erasureCapacity; e++) {
+      int maxV = ((e == 0 ? r : erasureCapacity) - e) / 2;
       for (int trial = 0; trial < 20; trial++) {
         int[] received = validCodeword.clone();
         int[] erasures = erase(received, e, random);
@@ -174,16 +300,19 @@ public final class ErrorCorrectionTestCase extends AbstractErrorCorrectionTestCa
         assertArrayEquals(validCodeword, received);
       }
     }
-    // Over capacity (e = 5, v = 2) must fail without mutating received
-    int[] received = validCodeword.clone();
-    int[] erasures = erase(received, 5, random);
-    corruptDisjoint(received, erasures, 2, random);
-    int[] original = received.clone();
-    try {
-      ec.decode(received, r, erasures);
-      fail("Expected ChecksumException for e=5, v=2 with R=8");
-    } catch (ChecksumException expected) {
-      assertArrayEquals(original, received);
+    // Over capacity (including e = 0, v = 5; e = 3, v = 2; e = 5, v = 1; e = 6, v = 1; e = 7, v = 0)
+    // must fail without mutating received
+    for (int[] over : new int[][] { { 0, 5 }, { 3, 2 }, { 5, 1 }, { 6, 1 }, { 7, 0 } }) {
+      int[] received = validCodeword.clone();
+      int[] erasures = erase(received, over[0], random);
+      corruptDisjoint(received, erasures, over[1], random);
+      int[] original = received.clone();
+      try {
+        ec.decode(received, r, erasures);
+        fail("Expected ChecksumException for e=" + over[0] + ", v=" + over[1] + " with R=" + r);
+      } catch (ChecksumException expected) {
+        assertArrayEquals(original, received);
+      }
     }
   }
 
