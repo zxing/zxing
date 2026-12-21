@@ -578,10 +578,9 @@ public final class PDF417ScanningDecoder {
    * @throws ChecksumException if error correction fails
    */
   private static int correctErrors(int[] codewords, int[] erasures, int numECCodewords) throws ChecksumException {
-    int maxErasures = Math.max(numECCodewords / 2, numECCodewords - 2);
-    if (erasures != null && erasures.length > maxErasures ||
-        numECCodewords < 0 ||
-        numECCodewords > MAX_EC_CODEWORDS) {
+    if (numECCodewords < 2 ||
+        numECCodewords > MAX_EC_CODEWORDS ||
+        (erasures != null && erasures.length > numECCodewords - 2)) {
       // Too many errors or EC Codewords is corrupted
       throw ChecksumException.getChecksumInstance();
     }
