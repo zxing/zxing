@@ -625,6 +625,12 @@ public class PDF417DecoderTestCase extends Assert {
         "\u010c\u010c\u010c\u010c\u010c\u010c\u042f\u042f\u042f\u042f\u042f\u042f");
   }
 
+  @Test
+  public void testSupplementaryCharsRoundTrip() throws WriterException, FormatException {
+    encodeDecode("a\uD83D\uDE00b\uD840\uDC0B", StandardCharsets.UTF_8, false, true);
+    encodeDecode("hello\uD83D\uDE001234567890123\uD840\uDC0B", StandardCharsets.UTF_8, false, true);
+  }
+
   private static void encodeDecode(String input, int expectedLength) throws WriterException, FormatException {
     assertEquals(expectedLength, encodeDecode(input));
   }
