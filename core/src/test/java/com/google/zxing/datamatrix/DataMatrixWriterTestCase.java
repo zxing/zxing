@@ -231,6 +231,46 @@ public final class DataMatrixWriterTestCase extends Assert {
 
   @Test
   @SuppressWarnings("deprecation")
+  public void testCompactWithMinAndMaxSize() throws Exception {
+    Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+    encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    Dimension[] sizes = {
+        new Dimension(16, 16), new Dimension(18, 18), new Dimension(20, 20), new Dimension(22, 22),
+        new Dimension(32, 32), new Dimension(32, 8), new Dimension(26, 12), new Dimension(36, 12),
+        new Dimension(36, 16), new Dimension(48, 16)
+    };
+    // ASCII, C40, Text, X12, EDIFACT and Base 256 data. How it ends depends on the capacity left in the symbol.
+    String[] payloads = {"A1", "ABCDEFGHI", "abcdefghi", "A*B>C*D>E", "[@@]^^\\[[@@]", "\u00e4\u00f6\u00fc\u00e4"};
+    for (Dimension size : sizes) {
+      encodeHints.put(EncodeHintType.MIN_SIZE, size);
+      encodeHints.put(EncodeHintType.MAX_SIZE, size);
+      for (String payload : payloads) {
+        BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, encodeHints);
+        assertEquals(size, new Dimension(matrix.getWidth(), matrix.getHeight()));
+        assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix)).getText());
+      }
+    }
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void testCompactWithMaxSizeSkipsWiderSymbols() throws Exception {
+    Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+    encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    encodeHints.put(EncodeHintType.MAX_SIZE, new Dimension(26, 26));
+    // The smallest symbol for 9 or 10 codewords is 32x8, and for 31 or 32 codewords 36x16. Both are too wide here.
+    StringBuilder content = new StringBuilder();
+    for (int length = 1; length <= 44; length++) {
+      content.append((char) ('!' + (length * 7) % 14));
+      BitMatrix matrix = new DataMatrixWriter().encode(content.toString(), BarcodeFormat.DATA_MATRIX, 0, 0,
+          encodeHints);
+      assertTrue(matrix.getWidth() <= 26);
+      assertEquals(content.toString(), new DataMatrixReader().decode(toBitmap(matrix)).getText());
+    }
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
   public void testLargestSymbolRoundTrip() throws Exception {
     // The 144x144 symbol is the only size whose interleaved blocks have unequal
     // data lengths (eight blocks of 156 codewords and two of 155), and its error

@@ -95,7 +95,8 @@ public final class DataMatrixWriter implements Writer {
       if (hasEncodingHint) {
         charset = Charset.forName(hints.get(EncodeHintType.CHARACTER_SET).toString());
       }
-      encoded = MinimalEncoder.encodeHighLevel(contents, charset, hasGS1FormatHint ? 0x1D : -1, shape);
+      encoded = MinimalEncoder.encodeHighLevel(contents, charset, hasGS1FormatHint ? 0x1D : -1, shape, minSize,
+          maxSize);
     } else {
       boolean hasForceC40Hint = hints != null && hints.containsKey(EncodeHintType.FORCE_C40) &&
           Boolean.parseBoolean(hints.get(EncodeHintType.FORCE_C40).toString());

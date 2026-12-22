@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.google.zxing.Dimension;
 import com.google.zxing.common.MinimalECIInput;
 
 /**
@@ -124,6 +125,31 @@ public final class MinimalEncoder {
    * @return the encoded message (the char values range from 0 to 255)
    */
   public static String encodeHighLevel(String msg, Charset priorityCharset, int fnc1, SymbolShapeHint shape) {
+    return encodeHighLevel(msg, priorityCharset, fnc1, shape, null, null);
+  }
+
+  /**
+   * Performs message encoding of a DataMatrix message. If no symbol satisfies the size constraints, they are ignored
+   * here, and {@link SymbolInfo#lookup(int, SymbolShapeHint, Dimension, Dimension, boolean)} fails for the result.
+   *
+   * @param msg the message
+   * @param priorityCharset The preferred {@link Charset}. When the value of the argument is null, the algorithm
+   *   chooses charsets that leads to a minimal representation. Otherwise the algorithm will use the priority
+   *   charset to encode any character in the input that can be encoded by it if the charset is among the
+   *   supported charsets.
+   * @param fnc1 denotes the character in the input that represents the FNC1 character or -1 if this is not a GS1
+   *   bar code. If the value is not -1 then a FNC1 is also prepended.
+   * @param shape requested shape.
+   * @param minSize the minimum symbol size constraint or null for no constraint
+   * @param maxSize the maximum symbol size constraint or null for no constraint
+   * @return the encoded message (the char values range from 0 to 255)
+   */
+  public static String encodeHighLevel(String msg,
+                                       Charset priorityCharset,
+                                       int fnc1,
+                                       SymbolShapeHint shape,
+                                       Dimension minSize,
+                                       Dimension maxSize) {
     int macroId = 0;
     if (msg.startsWith(HighLevelEncoder.MACRO_05_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
       macroId = 5;
@@ -132,7 +158,8 @@ public final class MinimalEncoder {
       macroId = 6;
       msg = msg.substring(HighLevelEncoder.MACRO_06_HEADER.length(), msg.length() - 2);
     }
-    return new String(encode(msg, priorityCharset, fnc1, shape, macroId), StandardCharsets.ISO_8859_1);
+    return new String(encode(msg, priorityCharset, fnc1, shape, minSize, maxSize, macroId),
+        StandardCharsets.ISO_8859_1);
   }
 
   /**
@@ -146,14 +173,22 @@ public final class MinimalEncoder {
    * @param fnc1 denotes the character in the input that represents the FNC1 character or -1 if this is not a GS1
    *   bar code. If the value is not -1 then a FNC1 is also prepended.
    * @param shape requested shape.
+   * @param minSize the minimum symbol size constraint or null for no constraint
+   * @param maxSize the maximum symbol size constraint or null for no constraint
    * @param macroId Prepends the specified macro function in case that a value of 5 or 6 is specified.
    * @return An array of bytes representing the codewords of a minimal encoding.
    */
-  static byte[] encode(String input, Charset priorityCharset, int fnc1, SymbolShapeHint shape, int macroId) {
+  static byte[] encode(String input,
+                       Charset priorityCharset,
+                       int fnc1,
+                       SymbolShapeHint shape,
+                       Dimension minSize,
+                       Dimension maxSize,
+                       int macroId) {
     if (fnc1 > 0 && !input.isEmpty() && input.charAt(0) == fnc1) {
       input = input.substring(1);
     }
-    return encodeMinimally(new Input(input, priorityCharset, fnc1, shape, macroId)).getBytes();
+    return encodeMinimally(new Input(input, priorityCharset, fnc1, shape, minSize, maxSize, macroId)).getBytes();
   }
 
   static void addEdge(Edge[][] edges, Edge edge) {
@@ -709,14 +744,22 @@ public final class MinimalEncoder {
     }
 
     /** Returns the capacity in codewords of the smallest symbol that has enough capacity to fit the given minimal
-     * number of codewords.
+     * number of codewords and that satisfies the size constraints of the input.
      **/
     int getMinSymbolSize(int minimum) {
-      return getMinSymbolSize(minimum, input.getShapeHint());
+      return getMinSymbolSize(minimum, input);
     }
 
-    static int getMinSymbolSize(int minimum, SymbolShapeHint shapeHint) {
-      switch (shapeHint) {
+    static int getMinSymbolSize(int minimum, Input input) {
+      if (input.getMinSize() != null || input.getMaxSize() != null) {
+        SymbolInfo symbolInfo =
+            SymbolInfo.lookup(minimum, input.getShapeHint(), input.getMinSize(), input.getMaxSize(), false);
+        if (symbolInfo != null) {
+          return symbolInfo.getDataCapacity();
+        }
+        // No symbol satisfies the constraints, which the caller finds out when it looks up the symbol
+      }
+      switch (input.getShapeHint()) {
         case FORCE_SQUARE:
           for (int capacity : squareCodewordCapacities) {
             if (capacity >= minimum) {
@@ -1027,7 +1070,7 @@ public final class MinimalEncoder {
         bytesAL.add((byte) (0x1f << 2)); // unlatch character followed by two zero bits
       }
       //add padding
-      int capacity = Edge.getMinSymbolSize(bytesAL.size(), input.getShapeHint());
+      int capacity = Edge.getMinSymbolSize(bytesAL.size(), input);
       if (bytesAL.size() < capacity) {
         bytesAL.add((byte) 129);
       }
@@ -1074,11 +1117,21 @@ public final class MinimalEncoder {
   private static final class Input extends MinimalECIInput {
 
     private final SymbolShapeHint shape;
+    private final Dimension minSize;
+    private final Dimension maxSize;
     private final int macroId;
 
-    private Input(String stringToEncode, Charset priorityCharset, int fnc1, SymbolShapeHint shape, int macroId) {
+    private Input(String stringToEncode,
+                  Charset priorityCharset,
+                  int fnc1,
+                  SymbolShapeHint shape,
+                  Dimension minSize,
+                  Dimension maxSize,
+                  int macroId) {
       super(stringToEncode, priorityCharset, fnc1);
       this.shape = shape;
+      this.minSize = minSize;
+      this.maxSize = maxSize;
       this.macroId = macroId;
     }
 
@@ -1098,6 +1151,14 @@ public final class MinimalEncoder {
 
     private SymbolShapeHint getShapeHint() {
       return shape;
+    }
+
+    private Dimension getMinSize() {
+      return minSize;
+    }
+
+    private Dimension getMaxSize() {
+      return maxSize;
     }
   }
 }
