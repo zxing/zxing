@@ -112,6 +112,19 @@ public final class PDF417EncoderTestCase extends Assert {
     }
   }
   
+  @Test
+  public void testEncodeAutoWithSupplementaryChars() throws Exception {
+    // Characters outside the BMP are surrogate pairs in Java; they must be byte-compacted as a whole
+    String input = "a\uD83D\uDE00b\uD840\uDC0B";
+    String encoded = checkEncodeAutoWithSpecialChars(input, Compaction.AUTO);
+    assertEquals(checkEncodeAutoWithSpecialChars(input, Compaction.BYTE), encoded);
+
+    Map<EncodeHintType, Object> hints = new HashMap<>();
+    hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+    BitMatrix matrix = new PDF417Writer().encode(input, BarcodeFormat.PDF_417, 200, 100, hints);
+    assertNotNull(matrix);
+  }
+
   public String checkEncodeAutoWithSpecialChars(String input, Compaction compaction) throws Exception {
     return PDF417HighLevelEncoder.encodeHighLevel(input, compaction, StandardCharsets.UTF_8, false);
   }

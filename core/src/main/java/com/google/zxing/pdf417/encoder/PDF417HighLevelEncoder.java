@@ -676,12 +676,21 @@ final class PDF417HighLevelEncoder {
         return idx - startpos;
       }
 
-      if (encoder != null && !encoder.canEncode(input.charAt(idx))) {
+      int charCount = 1;
+      if (encoder != null) {
         assert input instanceof NoECIInput;
-        char ch = input.charAt(idx);
-        throw new WriterException("Non-encodable character detected: " + ch + " (Unicode: " + (int) ch + ')');
+        // A supplementary character (e.g. an emoji) is a surrogate pair; check and consume it as a whole,
+        // since a CharsetEncoder can never encode either half on its own
+        if (idx + 1 < len &&
+            Character.isHighSurrogate(input.charAt(idx)) && Character.isLowSurrogate(input.charAt(idx + 1))) {
+          charCount = 2;
+        }
+        if (!encoder.canEncode(input.subSequence(idx, idx + charCount))) {
+          char ch = input.charAt(idx);
+          throw new WriterException("Non-encodable character detected: " + ch + " (Unicode: " + (int) ch + ')');
+        }
       }
-      idx++;
+      idx += charCount;
     }
     return idx - startpos;
   }
