@@ -255,14 +255,16 @@ public final class HighLevelEncoder {
 
   static int lookAheadTest(CharSequence msg, int startpos, int currentMode, boolean gs1) {
     int newMode = lookAheadTestIntern(msg, startpos, currentMode, gs1);
-    if (currentMode == X12_ENCODATION && newMode == X12_ENCODATION) {
+    // X12 and EDIFACT read 3 or 4 characters before the next look-ahead and cannot encode characters outside their set.
+    // This applies to latching to these modes as well as to staying in them.
+    if (newMode == X12_ENCODATION) {
       int endpos = Math.min(startpos + 3, msg.length());
       for (int i = startpos; i < endpos; i++) {
         if (!isNativeX12(msg.charAt(i))) {
           return ASCII_ENCODATION;
         }
       }
-    } else if (currentMode == EDIFACT_ENCODATION && newMode == EDIFACT_ENCODATION) {
+    } else if (newMode == EDIFACT_ENCODATION) {
       int endpos = Math.min(startpos + 4, msg.length());
       for (int i = startpos; i < endpos; i++) {
         if (!isNativeEDIFACT(msg.charAt(i))) {

@@ -380,6 +380,17 @@ public final class HighLevelEncodeTestCase extends Assert {
         "191 89 191 89 191 254 66 66", visualized);
 
   }
+
+  @Test
+  public void testLatchToX12OrEDIFACTOnlyWithNativeCharacters() {
+    //lookAheadTest() used to latch to X12 with '-' among the next three characters
+    String visualized = encodeHighLevel("N1*12*M-1*LOT 7\rPID*5");
+    assertEquals("79 50 43 142 43 230 162 181 31 114 160 194 20 121 85 223 106 114 254 54 129 118", visualized);
+    //lookAheadTest() used to latch to EDIFACT with CR among the next four characters
+    visualized = encodeHighLevel("N1*1.5\rITD*AB.C**P.O*EA");
+    assertEquals("79 50 43 50 47 54 14 240 37 65 42 4 43 131 170 164 46 62 161 65 129 118", visualized);
+  }
+
   @Test
   public void testSizes() {
     int[] sizes = new int[2];

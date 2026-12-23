@@ -313,6 +313,22 @@ public final class DataMatrixWriterTestCase extends Assert {
     assertEquals("]d2" + gs1Payload, new DataMatrixReader().decode(toBitmap(gs1Matrix), gs1Decode).getText());
   }
 
+  @Test
+  public void testX12SeparatorsWithOtherPunctuationRoundTrip() throws Exception {
+    // These failed with "Illegal character" after latching to X12 or EDIFACT
+    String[] payloads = {
+        "N1*12*M-1*LOT 7\rPID*5",
+        "N3*12*9/1*LOT 7\rMAN*",
+        "N4*LOT 7'SN1*NEW YORK*NEW YORK*LOT 7*NEW YORK",
+        "N1*1.5\rITD*AB.C**P.O*EA",
+        "N1*A/B\rDTM*AB.C**9/1*B2"
+    };
+    for (String payload : payloads) {
+      BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0);
+      assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix)).getText());
+    }
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;
