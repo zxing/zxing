@@ -271,6 +271,65 @@ public final class DataMatrixWriterTestCase extends Assert {
 
   @Test
   @SuppressWarnings("deprecation")
+  public void testCompactSizeHintsEdgeCases() throws Exception {
+    DataMatrixWriter writer = new DataMatrixWriter();
+    DataMatrixReader reader = new DataMatrixReader();
+
+    // MIN_SIZE alone: pads up to MIN_SIZE and skips narrower symbols (e.g. 18x18) when growing beyond it
+    Map<EncodeHintType,Object> minOnlyHints = new EnumMap<>(EncodeHintType.class);
+    minOnlyHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    minOnlyHints.put(EncodeHintType.MIN_SIZE, new Dimension(26, 12));
+    BitMatrix minMatrix = writer.encode("Hello", BarcodeFormat.DATA_MATRIX, 0, 0, minOnlyHints);
+    assertEquals(new Dimension(26, 12), new Dimension(minMatrix.getWidth(), minMatrix.getHeight()));
+    assertEquals("Hello", reader.decode(toBitmap(minMatrix)).getText());
+
+    String longerPayload = "a1!b2@c3#d4$e5%f6^g7&h8*";
+    BitMatrix grownMatrix = writer.encode(longerPayload, BarcodeFormat.DATA_MATRIX, 0, 0, minOnlyHints);
+    assertEquals(new Dimension(36, 12), new Dimension(grownMatrix.getWidth(), grownMatrix.getHeight()));
+    assertEquals(longerPayload, reader.decode(toBitmap(grownMatrix)).getText());
+
+    // Exact-capacity C40+ASCII payload (8 codewords in 14x14 without unlatch) must unlatch when MIN_SIZE grows it
+    Map<EncodeHintType,Object> c40BoundaryHints = new EnumMap<>(EncodeHintType.class);
+    c40BoundaryHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    c40BoundaryHints.put(EncodeHintType.MIN_SIZE, new Dimension(16, 16));
+    BitMatrix c40Matrix = writer.encode("ABCDEFGHIA", BarcodeFormat.DATA_MATRIX, 0, 0, c40BoundaryHints);
+    assertEquals(new Dimension(16, 16), new Dimension(c40Matrix.getWidth(), c40Matrix.getHeight()));
+    assertEquals("ABCDEFGHIA", reader.decode(toBitmap(c40Matrix)).getText());
+
+    // DATA_MATRIX_SHAPE combined with MIN_SIZE (18x8 is rectangular, so FORCE_SQUARE must choose 18x18)
+    Map<EncodeHintType,Object> shapeHints = new EnumMap<>(EncodeHintType.class);
+    shapeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    shapeHints.put(EncodeHintType.DATA_MATRIX_SHAPE, SymbolShapeHint.FORCE_SQUARE);
+    shapeHints.put(EncodeHintType.MIN_SIZE, new Dimension(18, 8));
+    BitMatrix squareMatrix = writer.encode("Hello", BarcodeFormat.DATA_MATRIX, 0, 0, shapeHints);
+    assertEquals(new Dimension(18, 18), new Dimension(squareMatrix.getWidth(), squareMatrix.getHeight()));
+    assertEquals("Hello", reader.decode(toBitmap(squareMatrix)).getText());
+
+    // Unsatisfiable constraints should fail in symbol lookup (not codeword-count mismatch)
+    Map<EncodeHintType,Object> tooSmallHints = new EnumMap<>(EncodeHintType.class);
+    tooSmallHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    tooSmallHints.put(EncodeHintType.MAX_SIZE, new Dimension(12, 12));
+    try {
+      writer.encode("Hello World!", BarcodeFormat.DATA_MATRIX, 0, 0, tooSmallHints);
+      fail("Expected IllegalArgumentException when message exceeds MAX_SIZE");
+    } catch (IllegalArgumentException expected) {
+      assertTrue(expected.getMessage().contains("Can't find a symbol arrangement"));
+    }
+
+    Map<EncodeHintType,Object> contradictoryHints = new EnumMap<>(EncodeHintType.class);
+    contradictoryHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+    contradictoryHints.put(EncodeHintType.MIN_SIZE, new Dimension(20, 20));
+    contradictoryHints.put(EncodeHintType.MAX_SIZE, new Dimension(16, 16));
+    try {
+      writer.encode("Hello", BarcodeFormat.DATA_MATRIX, 0, 0, contradictoryHints);
+      fail("Expected IllegalArgumentException when MIN_SIZE exceeds MAX_SIZE");
+    } catch (IllegalArgumentException expected) {
+      assertTrue(expected.getMessage().contains("Can't find a symbol arrangement"));
+    }
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
   public void testLargestSymbolRoundTrip() throws Exception {
     // The 144x144 symbol is the only size whose interleaved blocks have unequal
     // data lengths (eight blocks of 156 codewords and two of 155), and its error

@@ -543,11 +543,6 @@ public final class MinimalEncoder {
   }
 
   private static final class Edge {
-    private static final int[] allCodewordCapacities = {3, 5, 8, 10, 12, 16, 18, 22, 30, 32, 36, 44, 49, 62, 86, 114,
-                                                        144, 174, 204, 280, 368, 456, 576, 696, 816, 1050, 1304, 1558};
-    private static final int[] squareCodewordCapacities = {3, 5, 8, 12, 18, 22, 30, 36, 44, 62, 86, 114, 144, 174, 204,
-                                                           280, 368, 456, 576, 696, 816, 1050, 1304, 1558};
-    private static final int[] rectangularCodewordCapacities = {5, 10, 16, 22, 32, 49};
     private final Input input;
     private final Mode mode; //the mode at the start of this edge.
     private final int fromPosition;
@@ -751,39 +746,13 @@ public final class MinimalEncoder {
     }
 
     static int getMinSymbolSize(int minimum, Input input) {
-      if (input.getMinSize() != null || input.getMaxSize() != null) {
-        SymbolInfo symbolInfo =
-            SymbolInfo.lookup(minimum, input.getShapeHint(), input.getMinSize(), input.getMaxSize(), false);
-        if (symbolInfo != null) {
-          return symbolInfo.getDataCapacity();
-        }
+      SymbolInfo symbolInfo =
+          SymbolInfo.lookup(minimum, input.getShapeHint(), input.getMinSize(), input.getMaxSize(), false);
+      if (symbolInfo == null) {
         // No symbol satisfies the constraints, which the caller finds out when it looks up the symbol
+        symbolInfo = SymbolInfo.lookup(minimum, SymbolShapeHint.FORCE_NONE, null, null, false);
       }
-      switch (input.getShapeHint()) {
-        case FORCE_SQUARE:
-          for (int capacity : squareCodewordCapacities) {
-            if (capacity >= minimum) {
-              return capacity;
-            }
-          }
-          break;
-        case FORCE_RECTANGLE:
-          for (int capacity : rectangularCodewordCapacities) {
-            if (capacity >= minimum) {
-              return capacity;
-            }
-          }
-          break;
-        case FORCE_NONE:
-        default:
-          break;
-      }
-      for (int capacity : allCodewordCapacities) {
-        if (capacity >= minimum) {
-          return capacity;
-        }
-      }
-      return allCodewordCapacities[allCodewordCapacities.length - 1];
+      return symbolInfo != null ? symbolInfo.getDataCapacity() : minimum;
     }
 
     /** Returns the remaining capacity in codewords of the smallest symbol that has enough capacity to fit the given
