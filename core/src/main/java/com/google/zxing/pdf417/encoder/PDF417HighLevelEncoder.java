@@ -202,7 +202,9 @@ final class PDF417HighLevelEncoder {
 
     ECIInput input;
     if (autoECI) {
-      input = compaction == Compaction.NUMERIC ? new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1);
+      // Text and Numeric Compaction input is plain ASCII, which needs no ECI
+      input = compaction == Compaction.NUMERIC || compaction == Compaction.TEXT ?
+          new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1);
     } else {
       input = new NoECIInput(msg);
       if (encoding == null) {
@@ -210,7 +212,16 @@ final class PDF417HighLevelEncoder {
       } else if (!DEFAULT_ENCODING.equals(encoding)) {
         CharacterSetECI eci = CharacterSetECI.getCharacterSetECI(encoding);
         if (eci != null) {
-          encodingECI(eci.getValue(), sb);
+          // A reader interprets the ASCII values that Text and Numeric Compaction produce in the current ECI.
+          // After an ECI like UTF-16BE, byte compact everything; Text or Numeric Compaction input alone is
+          // plain ASCII and is encoded without the ECI.
+          boolean textAsAscii = encodesTextAsAscii(encoding);
+          if (textAsAscii || compaction == Compaction.AUTO || compaction == Compaction.BYTE) {
+            encodingECI(eci.getValue(), sb);
+          }
+          if (!textAsAscii && compaction == Compaction.AUTO) {
+            compaction = Compaction.BYTE;
+          }
         }
       }
     }
@@ -592,6 +603,21 @@ final class PDF417HighLevelEncoder {
 
   private static boolean isText(char ch) {
     return ch == '\t' || ch == '\n' || ch == '\r' || (ch >= 32 && ch <= 126);
+  }
+
+  /**
+   * @return true if the character set encodes every Text Compaction character as its single ASCII byte
+   */
+  private static boolean encodesTextAsAscii(Charset encoding) {
+    for (char ch = 0; ch < 128; ch++) {
+      if (isText(ch)) {
+        byte[] bytes = String.valueOf(ch).getBytes(encoding);
+        if (bytes.length != 1 || bytes[0] != ch) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   /**

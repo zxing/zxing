@@ -631,6 +631,23 @@ public class PDF417DecoderTestCase extends Assert {
     encodeDecode("hello\uD83D\uDE001234567890123\uD840\uDC0B", StandardCharsets.UTF_8, false, true);
   }
 
+  @Test
+  public void testUTF16BERoundTrip() throws WriterException, FormatException {
+    // Text and Numeric Compaction produce ASCII byte values, which a reader interprets in the
+    // current ECI, so they must not follow a UTF-16BE ECI
+    for (boolean autoECI : new boolean[] {false, true}) {
+      for (Compaction compaction : Compaction.values()) {
+        encodeDecode("1234567890123456", compaction, StandardCharsets.UTF_16BE, autoECI, true);
+        if (compaction != Compaction.NUMERIC) {
+          encodeDecode("Hello World", compaction, StandardCharsets.UTF_16BE, autoECI, true);
+        }
+      }
+      for (Compaction compaction : new Compaction[] {Compaction.AUTO, Compaction.BYTE}) {
+        encodeDecode("Hello \u65e5\u672c 1234567890123456", compaction, StandardCharsets.UTF_16BE, autoECI, true);
+      }
+    }
+  }
+
   private static void encodeDecode(String input, int expectedLength) throws WriterException, FormatException {
     assertEquals(expectedLength, encodeDecode(input));
   }
@@ -641,7 +658,15 @@ public class PDF417DecoderTestCase extends Assert {
 
   private static int encodeDecode(String input, Charset charset, boolean autoECI, boolean decode)
       throws WriterException, FormatException {
-    String s = PDF417HighLevelEncoderTestAdapter.encodeHighLevel(input, Compaction.AUTO, charset, autoECI);
+    return encodeDecode(input, Compaction.AUTO, charset, autoECI, decode);
+  }
+
+  private static int encodeDecode(String input,
+                                  Compaction compaction,
+                                  Charset charset,
+                                  boolean autoECI,
+                                  boolean decode) throws WriterException, FormatException {
+    String s = PDF417HighLevelEncoderTestAdapter.encodeHighLevel(input, compaction, charset, autoECI);
     if (decode) {
       int[] codewords = new int[s.length() + 1];
       codewords[0] = codewords.length;
