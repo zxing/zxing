@@ -46,9 +46,9 @@ public final class VCardResultParser extends ResultParser {
   private static final Pattern COMMA = Pattern.compile(",");
   private static final Pattern SEMICOLON_OR_COMMA = Pattern.compile("[;,]");
   // Parameters up to the colon before the value. A parameter value may be a quoted string, which can itself
-  // contain a colon (RFC 5545, RFC 6350). If the quotes don't add up, just stop at the first colon.
+  // contain a colon (RFC 5545, RFC 6350). Any quote that doesn't enclose a whole value is treated literally.
   private static final String PARAMETERS =
-      "(?:[^:\r\n\"]++|(?<=[=,])\"[^\"\r\n]*+\")*+|[^:\r\n]*";
+      "(?:[^:\r\n\"]++|(?<=[=,])\"[^\"\r\n]*+\"(?=[,;:])|\")*+";
 
   @Override
   public AddressBookParsedResult parse(Result result) {
@@ -229,7 +229,8 @@ public final class VCardResultParser extends ResultParser {
     return matches;
   }
 
-  // Split parameters at each ";" that is not inside a quoted value, and remove the quotes
+  // Split parameters at each ";" that is not inside a quoted value, and remove the quotes.
+  // This must agree with PARAMETERS on which quotes enclose a value.
   private static List<String> splitParameters(String parameters) {
     List<String> result = new ArrayList<>(1);
     StringBuilder parameter = new StringBuilder();
@@ -242,7 +243,10 @@ public final class VCardResultParser extends ResultParser {
       }
       if (c == '"' && i > 0 && (parameters.charAt(i - 1) == '=' || parameters.charAt(i - 1) == ',')) {
         int close = parameters.indexOf('"', i + 1);
-        if (close >= 0) {
+        if (close >= 0 &&
+            (close + 1 == parameters.length() ||
+             parameters.charAt(close + 1) == ';' ||
+             parameters.charAt(close + 1) == ',')) {
           parameter.append(parameters, i + 1, close);
           i = close;
           continue;
@@ -252,7 +256,7 @@ public final class VCardResultParser extends ResultParser {
     }
     result.add(parameter.toString());
     // Ignore trailing empty parameters
-    while (result.size() > 1 && result.get(result.size() - 1).isEmpty()) {
+    while (!result.isEmpty() && result.get(result.size() - 1).isEmpty()) {
       result.remove(result.size() - 1);
     }
     return result;
