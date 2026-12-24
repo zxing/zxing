@@ -183,6 +183,38 @@ public final class AddressBookParsedResultTestCase extends Assert {
            new String[] { "WORK", null, "CELL" }, null, null, null, null);
   }
 
+  @Test
+  public void testVCardQuotedParameterValues() {
+    // Based on examples in RFC 6350, sections 6.3.1 and 6.4.1
+    doTest("BEGIN:VCARD\r\nFN:Owen\r\n" +
+           "ADR;GEO=\"geo:12.3457,78.910\";LABEL=\"Mr. John Q. Public, Esq.\\nMail Drop: TNE QB\\n" +
+           "123 Main Street\\nAny Town, CA  91921-1234\\nU.S.A.\":;;123 Main Street;Any Town;CA;91921-1234;U.S.A.\r\n" +
+           "END:VCARD",
+           null, new String[] {"Owen"}, null, new String[] {"123 Main Street\nAny Town\nCA\n91921-1234\nU.S.A."},
+           null, null, null, null, null, null, null);
+    AddressBookParsedResult result = parseVCard("TEL;VALUE=uri;PREF=1;TYPE=\"voice,home\":tel:+1-555-555-5555");
+    assertArrayEquals(new String[] {"+1-555-555-5555"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"voice,home"}, result.getPhoneTypes());
+
+    // A semicolon in a quoted value doesn't separate parameters
+    result = parseVCard("TEL;X-NOTE=\"a;b: c\";TYPE=CELL:12125551212");
+    assertArrayEquals(new String[] {"12125551212"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"CELL"}, result.getPhoneTypes());
+
+    // A quote that does not enclose a whole value is an ordinary character
+    result = parseVCard("TEL;X-NOTE=\"a;TYPE=CELL:12125551212");
+    assertArrayEquals(new String[] {"12125551212"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"CELL"}, result.getPhoneTypes());
+    result = parseVCard("NOTE;X-SIZE=5\":She said \"hi\": bye");
+    assertEquals("She said \"hi\": bye", result.getNote());
+  }
+
+  private static AddressBookParsedResult parseVCard(String line) {
+    String contents = "BEGIN:VCARD\r\nFN:Owen\r\n" + line + "\r\nEND:VCARD";
+    return (AddressBookParsedResult) ResultParser.parseResult(
+        new Result(contents, null, null, BarcodeFormat.QR_CODE));
+  }
+
   private static void doTest(String contents,
                              String title,
                              String[] names,
