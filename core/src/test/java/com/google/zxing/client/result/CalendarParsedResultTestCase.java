@@ -221,6 +221,21 @@ public final class CalendarParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testQuotedParameterValues() {
+    // Based on examples in RFC 5545, sections 3.2.1, 3.2.4, 3.2.18 and 3.8.1.7
+    doTest(
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n" +
+        "DTSTART:20080504T123456Z\r\n" +
+        "DESCRIPTION;ALTREP=\"CID:part3.msg.970415T083000@example.com\":Project XYZ Review Meeting\r\n" +
+        "LOCATION;ALTREP=\"http://xyzcorp.com/conf-rooms/f123.vcf\":Conference Room - F123\\, Bldg. 002\r\n" +
+        "ORGANIZER;SENT-BY=\"mailto:sray@example.com\":mailto:jsmith@example.com\r\n" +
+        "ATTENDEE;DELEGATED-FROM=\"mailto:jsmith@example.com\":mailto:jdoe@example.com\r\n" +
+        "END:VEVENT\r\nEND:VCALENDAR",
+        "Project XYZ Review Meeting", null, "Conference Room - F123, Bldg. 002", "20080504T123456Z", null,
+        "jsmith@example.com", new String[] {"jdoe@example.com"}, Double.NaN, Double.NaN);
+  }
+
+  @Test
   public void testVEventEscapes() {
     doTest("BEGIN:VEVENT\n" +
            "CREATED:20111109T110351Z\n" +

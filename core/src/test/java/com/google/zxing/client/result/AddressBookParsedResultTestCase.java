@@ -183,6 +183,93 @@ public final class AddressBookParsedResultTestCase extends Assert {
            new String[] { "WORK", null, "CELL" }, null, null, null, null);
   }
 
+  @Test
+  public void testVCardQuotedParameterValues() {
+    // Based on examples in RFC 6350, sections 6.3.1 and 6.4.1
+    doTest("BEGIN:VCARD\r\nFN:Owen\r\n" +
+           "ADR;GEO=\"geo:12.3457,78.910\";LABEL=\"Mr. John Q. Public, Esq.\\nMail Drop: TNE QB\\n" +
+           "123 Main Street\\nAny Town, CA  91921-1234\\nU.S.A.\":;;123 Main Street;Any Town;CA;91921-1234;U.S.A.\r\n" +
+           "END:VCARD",
+           null, new String[] {"Owen"}, null, new String[] {"123 Main Street\nAny Town\nCA\n91921-1234\nU.S.A."},
+           null, null, null, null, null, null, null);
+    AddressBookParsedResult result = parseVCard("TEL;VALUE=uri;PREF=1;TYPE=\"voice,home\":tel:+1-555-555-5555");
+    assertArrayEquals(new String[] {"+1-555-555-5555"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"voice,home"}, result.getPhoneTypes());
+
+    // A semicolon in a quoted value doesn't separate parameters
+    result = parseVCard("TEL;X-NOTE=\"a;b: c\";TYPE=CELL:12125551212");
+    assertArrayEquals(new String[] {"12125551212"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"CELL"}, result.getPhoneTypes());
+
+    // A quote that does not enclose a whole value is an ordinary character
+    result = parseVCard("TEL;X-NOTE=\"a;TYPE=CELL:12125551212");
+    assertArrayEquals(new String[] {"12125551212"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"CELL"}, result.getPhoneTypes());
+    result = parseVCard("NOTE;X-SIZE=5\":She said \"hi\": bye");
+    assertEquals("She said \"hi\": bye", result.getNote());
+  }
+
+  @Test
+  public void testVCardQuotedParameterValueList() {
+    checkPhone("TEL;TYPE=\"voice\",\"home\":12125551212", "12125551212", "voice,home");
+    checkPhone("TEL;X-NOTE=\"a:b\",c,\"d;e:f\";TYPE=CELL:12125551212", "12125551212", "CELL");
+  }
+
+  @Test
+  public void testVCardQuotedKnownParameters() {
+    checkPhone("TEL;VALUE=\"uri\";TYPE=\"CELL\":tel:+1-555-555-5555", "+1-555-555-5555", "CELL");
+    AddressBookParsedResult result =
+        parseVCard("NOTE;ENCODING=\"QUOTED-PRINTABLE\";CHARSET=\"UTF-8\":caf=C3=A9");
+    assertEquals("caf\u00e9", result.getNote());
+  }
+
+  @Test
+  public void testVCardUnpairedQuotesInParameters() {
+    // A closing quote must end the parameter value, so this one doesn't reach into the field value
+    assertEquals("She said \"hi:bye\"", parseVCard("NOTE;X-NOTE=\"a:She said \"hi:bye\"").getNote());
+
+    // An unclosed quote doesn't pair up with the opening quote of a later parameter
+    checkPhone("TEL;X-NOTE=\"a;TYPE=\"CELL\":12125551212", "12125551212", "CELL");
+    checkPhone("TEL;X-NOTE=\"a;VALUE=\"uri\":tel:+1-555-555-5555", "+1-555-555-5555", null);
+    assertEquals("caf\u00e9",
+                 parseVCard("NOTE;X-NOTE=\"a;ENCODING=\"QUOTED-PRINTABLE\":caf=C3=A9").getNote());
+
+    // Quotes around only part of a value are kept
+    checkPhone("TEL;TYPE=\"home\"work:12125551212", "12125551212", "\"home\"work");
+
+    // A stray quote doesn't affect a quoted value elsewhere on the line
+    checkPhone("TEL;X-A=\"foo:bar\";X-SIZE=5\":12125551212", "12125551212", null);
+    checkPhone("TEL;X-SIZE=5\";X-A=\"foo:bar\";TYPE=CELL:12125551212", "12125551212", "CELL");
+  }
+
+  @Test
+  public void testVCardEmptyParameters() {
+    checkPhone("TEL;:123", "123", null);
+    checkPhone("TEL;;:123", "123", null);
+    checkPhone("TEL;TYPE=CELL;:123", "123", "CELL");
+  }
+
+  @Test
+  public void testVCardManyQuotesInParameters() {
+    StringBuilder parameters = new StringBuilder();
+    for (int i = 0; i < 20000; i++) {
+      parameters.append(";A=\"b:c\",\";D=\"");
+    }
+    checkPhone("TEL" + parameters + ";TYPE=CELL:12125551212", "12125551212", "CELL");
+  }
+
+  private static void checkPhone(String line, String number, String type) {
+    AddressBookParsedResult result = parseVCard(line);
+    assertArrayEquals(new String[] {number}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {type}, result.getPhoneTypes());
+  }
+
+  private static AddressBookParsedResult parseVCard(String line) {
+    String contents = "BEGIN:VCARD\r\nFN:Owen\r\n" + line + "\r\nEND:VCARD";
+    return (AddressBookParsedResult) ResultParser.parseResult(
+        new Result(contents, null, null, BarcodeFormat.QR_CODE));
+  }
+
   private static void doTest(String contents,
                              String title,
                              String[] names,

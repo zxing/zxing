@@ -42,10 +42,13 @@ public final class VCardResultParser extends ResultParser {
   private static final Pattern VCARD_ESCAPES = Pattern.compile("\\\\([,;\\\\nN])");
   private static final Pattern VCARD_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([,;\\\\nN])|;+");
   private static final Pattern EQUALS = Pattern.compile("=");
-  private static final Pattern SEMICOLON = Pattern.compile(";");
   private static final Pattern QP_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([;\\\\])|;+");
   private static final Pattern COMMA = Pattern.compile(",");
   private static final Pattern SEMICOLON_OR_COMMA = Pattern.compile("[;,]");
+  // Parameters up to the colon before the value. A parameter value may be a quoted string, which can itself
+  // contain a colon (RFC 5545, RFC 6350). Any quote that doesn't enclose a whole value is treated literally.
+  private static final String PARAMETERS =
+      "(?:[^:\r\n\"]++|(?<=[=,])\"[^\"\r\n]*+\"(?=[,;:])|\")*+";
 
   @Override
   public AddressBookParsedResult parse(Result result) {
@@ -110,7 +113,7 @@ public final class VCardResultParser extends ResultParser {
 
     // At start or after newline, match prefix, followed by optional metadata
     // (led by ;) ultimately ending in colon
-    Matcher matcher = Pattern.compile("(?:^|\n)" + prefix + "(?:;([^:\r\n]*))?:",
+    Matcher matcher = Pattern.compile("(?:^|\n)" + prefix + "(?:;(" + PARAMETERS + "))?:",
                                       Pattern.CASE_INSENSITIVE).matcher(rawText);
 
     while (i < max) {
@@ -129,7 +132,7 @@ public final class VCardResultParser extends ResultParser {
       String quotedPrintableCharset = null;
       String valueType = null;
       if (metadataString != null) {
-        for (String metadatum : SEMICOLON.split(metadataString)) {
+        for (String metadatum : splitParameters(metadataString)) {
           if (metadata == null) {
             metadata = new ArrayList<>(1);
           }
@@ -224,6 +227,39 @@ public final class VCardResultParser extends ResultParser {
     }
 
     return matches;
+  }
+
+  // Split parameters at each ";" that is not inside a quoted value, and remove the quotes.
+  // This must agree with PARAMETERS on which quotes enclose a value.
+  private static List<String> splitParameters(String parameters) {
+    List<String> result = new ArrayList<>(1);
+    StringBuilder parameter = new StringBuilder();
+    for (int i = 0; i < parameters.length(); i++) {
+      char c = parameters.charAt(i);
+      if (c == ';') {
+        result.add(parameter.toString());
+        parameter.setLength(0);
+        continue;
+      }
+      if (c == '"' && i > 0 && (parameters.charAt(i - 1) == '=' || parameters.charAt(i - 1) == ',')) {
+        int close = parameters.indexOf('"', i + 1);
+        if (close >= 0 &&
+            (close + 1 == parameters.length() ||
+             parameters.charAt(close + 1) == ';' ||
+             parameters.charAt(close + 1) == ',')) {
+          parameter.append(parameters, i + 1, close);
+          i = close;
+          continue;
+        }
+      }
+      parameter.append(c);
+    }
+    result.add(parameter.toString());
+    // Ignore trailing empty parameters
+    while (!result.isEmpty() && result.get(result.size() - 1).isEmpty()) {
+      result.remove(result.size() - 1);
+    }
+    return result;
   }
 
   // Decode escapes (and ";" field dividers when requested) in one pass, so that an escaped backslash
