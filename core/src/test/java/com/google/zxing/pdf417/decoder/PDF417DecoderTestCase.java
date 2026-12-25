@@ -637,13 +637,16 @@ public class PDF417DecoderTestCase extends Assert {
     // current ECI, so they must not follow a UTF-16BE ECI
     for (boolean autoECI : new boolean[] {false, true}) {
       for (Compaction compaction : Compaction.values()) {
+        encodeDecode("1234", compaction, StandardCharsets.UTF_16BE, autoECI, true);
         encodeDecode("1234567890123456", compaction, StandardCharsets.UTF_16BE, autoECI, true);
         if (compaction != Compaction.NUMERIC) {
+          encodeDecode("A", compaction, StandardCharsets.UTF_16BE, autoECI, true);
           encodeDecode("Hello World", compaction, StandardCharsets.UTF_16BE, autoECI, true);
         }
       }
       for (Compaction compaction : new Compaction[] {Compaction.AUTO, Compaction.BYTE}) {
         encodeDecode("Hello \u65e5\u672c 1234567890123456", compaction, StandardCharsets.UTF_16BE, autoECI, true);
+        encodeDecode("a\uD83D\uDE00b\uD840\uDC0B", compaction, StandardCharsets.UTF_16BE, autoECI, true);
       }
     }
   }
