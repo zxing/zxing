@@ -68,7 +68,7 @@
 
   <properties>
     <java.version>17</java.version>
-    <spring.version>7.0.9</spring.version>
+    <spring.version>7.1.1</spring.version>
   </properties>
 
   <build>
