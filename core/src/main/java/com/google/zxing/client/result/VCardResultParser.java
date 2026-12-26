@@ -111,9 +111,8 @@ public final class VCardResultParser extends ResultParser {
     int i = 0;
     int max = rawText.length();
 
-    // At start or after newline, match prefix, followed by optional metadata
-    // (led by ;) ultimately ending in colon
-    Matcher matcher = Pattern.compile("(?:^|\n)" + prefix + "(?:;(" + PARAMETERS + "))?:",
+    // RFC 6350 section 3.3 allows an optional group followed by a dot before the property name.
+    Matcher matcher = Pattern.compile("(?:^|\n)(?:[A-Za-z0-9-]++\\.)?" + prefix + "(?:;(" + PARAMETERS + "))?:",
                                       Pattern.CASE_INSENSITIVE).matcher(rawText);
 
     while (i < max) {
