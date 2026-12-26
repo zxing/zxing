@@ -184,6 +184,36 @@ public final class AddressBookParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testVCardGroupedProperties() {
+    AddressBookParsedResult result = parseVCard(
+        "item1.TEL;TYPE=CELL:5551234\r\nitem1.X-ABLabel:Mobile\r\n" +
+        "item2.EMAIL:owen@example.org\r\nitem2.X-ABLabel:Personal\r\n" +
+        "item3.URL:https://example.org\r\nitem3.X-ABLabel:Website\r\n" +
+        "item4.ADR:;;123 Main Street;Any Town;;;\r\nitem4.X-ABLabel:Office");
+    assertArrayEquals(new String[] {"5551234"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {"CELL"}, result.getPhoneTypes());
+    assertArrayEquals(new String[] {"owen@example.org"}, result.getEmails());
+    assertArrayEquals(new String[] {null}, result.getEmailTypes());
+    assertArrayEquals(new String[] {"https://example.org"}, result.getURLs());
+    assertArrayEquals(new String[] {"123 Main Street\nAny Town"}, result.getAddresses());
+    assertArrayEquals(new String[] {null}, result.getAddressTypes());
+  }
+
+  @Test
+  public void testVCardMixedGroupedAndUngroupedPhones() {
+    AddressBookParsedResult result = parseVCard("TEL:111\r\nWORK-1.TEL;TYPE=WORK:222\r\nTEL:333");
+    assertArrayEquals(new String[] {"111", "222", "333"}, result.getPhoneNumbers());
+    assertArrayEquals(new String[] {null, "WORK", null}, result.getPhoneTypes());
+  }
+
+  @Test
+  public void testVCardIgnoresPhoneInNoteAndExtension() {
+    AddressBookParsedResult result = parseVCard("NOTE:See x.TEL:1 here\r\nX-TEL:1");
+    assertEquals("See x.TEL:1 here", result.getNote());
+    assertNull(result.getPhoneNumbers());
+  }
+
+  @Test
   public void testVCardQuotedParameterValues() {
     // Based on examples in RFC 6350, sections 6.3.1 and 6.4.1
     doTest("BEGIN:VCARD\r\nFN:Owen\r\n" +
