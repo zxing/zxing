@@ -52,7 +52,7 @@ public final class VINResultParser extends ResultParser {
           rawText.substring(9, 17),
           countryCode(wmi),
           rawText.substring(3, 8),
-          modelYear(rawText.charAt(9)),
+          modelYear(rawText.charAt(9), wmi, rawText.charAt(6)),
           rawText.charAt(10),
           rawText.substring(11));
     } catch (IllegalArgumentException iae) {
@@ -112,9 +112,24 @@ public final class VINResultParser extends ResultParser {
     throw new IllegalArgumentException();
   }
   
-  private static int modelYear(char c) {
-    if (c >= 'E' && c <= 'H') {
-      return (c - 'E') + 1984;
+  private static int modelYear(char c, CharSequence wmi, char position7) {
+    int year = modelYearIn1980To2009(c);
+    if (isNorthAmerican(wmi)) {
+      // 49 CFR 565.15: an alphabetic position 7 means the model year is in 2010-2039,
+      // a numeric one means 1980-2009. Only North American WMIs are known to follow it.
+      if (position7 >= 'A' && position7 <= 'Z') {
+        year += 30;
+      }
+    } else if (year < 1984) {
+      // No such rule elsewhere; keep reading codes as model years 1984-2013
+      year += 30;
+    }
+    return year;
+  }
+
+  private static int modelYearIn1980To2009(char c) {
+    if (c >= 'A' && c <= 'H') {
+      return (c - 'A') + 1980;
     }
     if (c >= 'J' && c <= 'N') {
       return (c - 'J') + 1988;
@@ -131,10 +146,12 @@ public final class VINResultParser extends ResultParser {
     if (c >= '1' && c <= '9') {
       return (c - '1') + 2001;
     }
-    if (c >= 'A' && c <= 'D') {
-      return (c - 'A') + 2010;
-    }
     throw new IllegalArgumentException();
+  }
+
+  private static boolean isNorthAmerican(CharSequence wmi) {
+    char c1 = wmi.charAt(0);
+    return c1 >= '1' && c1 <= '5';
   }
 
   private static String countryCode(CharSequence wmi) {
