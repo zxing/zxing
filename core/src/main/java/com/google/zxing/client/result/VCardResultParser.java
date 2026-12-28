@@ -99,7 +99,7 @@ public final class VCardResultParser extends ResultParser {
                                        toPrimaryValue(org),
                                        toPrimaryValue(birthday),
                                        toPrimaryValue(title),
-                                       toPrimaryValues(urls),
+                                       URIResultParser.removeURLsWithUserInHost(toPrimaryValues(urls)),
                                        geo);
   }
 
