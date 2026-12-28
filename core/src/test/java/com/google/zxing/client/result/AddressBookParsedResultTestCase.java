@@ -46,6 +46,23 @@ public final class AddressBookParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testContactURLsWithUserInHostAreDropped() {
+    doTest("MECARD:N:Sean Owen;URL:http://yourbank.com@phisher.example;URL:https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {"https://example.com"}, null, null);
+    doTest("MECARD:N:Sean Owen;URL:yourbank.com@phisher.example;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\nURL:http://yourbank.com@phisher.example\r\n" +
+           "URL:https://example.com\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {"https://example.com"}, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\nURL:yourbank.com@phisher.example\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+  }
+
+  @Test
   public void testAddressBookAU() {
     doTest("MEMORY:foo\r\nNAME1:Sean\r\nTEL1:+12125551212\r\n",
         null, new String[] {"Sean"}, null, null, null, new String[] {"+12125551212"}, null, null, null, null, "foo");
