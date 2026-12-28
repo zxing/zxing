@@ -18,6 +18,8 @@ package com.google.zxing.client.result;
 
 import com.google.zxing.Result;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -69,11 +71,49 @@ public final class URIResultParser extends ResultParser {
   }
 
   /**
-   * Linear equivalent of finding {@code :/*([^/@]+)@[^/]+} anywhere in the URI, i.e. user/password
-   * syntax in the authority. A regex with {@link java.util.regex.Matcher#find()} backtracks
-   * quadratically here because ':' is itself a member of the userinfo class {@code [^/@]}, so a
-   * scheme followed by a long run of ':' restarts the greedy scan at every colon. This scans from
-   * each '@' instead, examining each character a constant number of times.
+   * Drops URLs whose authority contains userinfo, which may mislead the user about
+   * the true host, for example http://yourbank.com@phisher.example or the
+   * scheme-less yourbank.com@phisher.example. Returns null if no URL remains.
+   */
+  static String[] removeURLsWithUserInHost(String[] urls) {
+    if (urls == null) {
+      return null;
+    }
+    List<String> result = new ArrayList<>();
+    for (String url : urls) {
+      if (url != null && !hasUserInHost(url)) {
+        result.add(url);
+      }
+    }
+    return result.isEmpty() ? null : result.toArray(new String[result.size()]);
+  }
+
+  private static boolean hasUserInHost(String uri) {
+    if (containsUserInHost(uri)) {
+      return true;
+    }
+    int authorityStart = 0;
+    int schemeEnd = uri.indexOf("://");
+    if (schemeEnd >= 0) {
+      authorityStart = schemeEnd + 3;
+    } else if (uri.startsWith("//")) {
+      authorityStart = 2;
+    }
+    int authorityEnd = uri.length();
+    for (int i = authorityStart; i < uri.length(); i++) {
+      char c = uri.charAt(i);
+      if (c == '/' || c == '?' || c == '#') {
+        authorityEnd = i;
+        break;
+      }
+    }
+    int atIndex = uri.indexOf('@', authorityStart);
+    return atIndex >= 0 && atIndex < authorityEnd;
+  }
+
+  /**
+   * Linear scan for userinfo in the authority portion of a URI, avoiding the
+   * backtracking a regular expression for this pattern can exhibit on long inputs.
    */
   private static boolean containsUserInHost(String uri) {
     int length = uri.length();
