@@ -17,6 +17,7 @@
 package com.google.zxing.oned;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.Result;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.BitMatrixTestCase;
 import org.junit.Assert;
@@ -48,6 +49,15 @@ public final class UPCEWriterTestCase extends Assert {
   private static void doTest(String content, String encoding) {
     BitMatrix result = new UPCEWriter().encode(content, BarcodeFormat.UPC_E, encoding.length(), 0);
     assertEquals(encoding, BitMatrixTestCase.matrixToString(result));
+  }
+
+  @Test
+  public void testDefaultMarginIsReadable() throws Exception {
+    for (int width = 0; width <= 600; width += 10) {
+      BitMatrix matrix = new UPCEWriter().encode("05096893", BarcodeFormat.UPC_E, width, 1);
+      Result result = new UPCEReader().decodeRow(0, matrix.getRow(0, null), null);
+      assertEquals("05096893", result.getText());
+    }
   }
 
   @Test(expected = IllegalArgumentException.class)

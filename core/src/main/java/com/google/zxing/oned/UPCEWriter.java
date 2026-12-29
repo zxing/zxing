@@ -93,4 +93,11 @@ public final class UPCEWriter extends UPCEANWriter {
     return result;
   }
 
+  @Override
+  public int getDefaultMargin() {
+    // The end pattern is twice as long as in the other UPC/EAN formats, and so is the quiet zone
+    // that readers expect after it. This leaves 9 modules on each side.
+    return 18;
+  }
+
 }
