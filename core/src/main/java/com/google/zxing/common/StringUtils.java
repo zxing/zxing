@@ -124,6 +124,8 @@ public final class StringUtils {
     boolean canBeShiftJIS = SHIFT_JIS_CHARSET != null;
     boolean canBeUTF8 = true;
     int utf8BytesLeft = 0;
+    int utf8NextMin = 0x80;
+    int utf8NextMax = 0xBF;
     int utf2BytesChars = 0;
     int utf3BytesChars = 0;
     int utf4BytesChars = 0;
@@ -149,32 +151,39 @@ public final class StringUtils {
       // UTF-8 stuff
       if (canBeUTF8) {
         if (utf8BytesLeft > 0) {
-          // continuation bytes must look like 10xxxxxx
-          if ((value & 0xC0) != 0x80) {
+          // continuation bytes must look like 10xxxxxx, and the first one is
+          // further restricted for some lead bytes (RFC 3629 sec. 4 / Unicode Table 3-7):
+          // overlong forms, UTF-16 surrogates and values above U+10FFFF
+          // are not valid UTF-8
+          if (value < utf8NextMin || value > utf8NextMax) {
             canBeUTF8 = false;
           } else {
             utf8BytesLeft--;
+            utf8NextMin = 0x80;
+            utf8NextMax = 0xBF;
           }
         } else if ((value & 0x80) != 0) {
-          if ((value & 0x40) == 0) {
+          if (value < 0xC2 || value > 0xF4) {
             canBeUTF8 = false;
-          } else {
-            utf8BytesLeft++;
-            if ((value & 0x20) == 0) {
-              utf2BytesChars++;
-            } else {
-              utf8BytesLeft++;
-              if ((value & 0x10) == 0) {
-                utf3BytesChars++;
-              } else {
-                utf8BytesLeft++;
-                if ((value & 0x08) == 0) {
-                  utf4BytesChars++;
-                } else {
-                  canBeUTF8 = false;
-                }
-              }
+          } else if (value < 0xE0) {
+            utf8BytesLeft = 1;
+            utf2BytesChars++;
+          } else if (value < 0xF0) {
+            utf8BytesLeft = 2;
+            if (value == 0xE0) {
+              utf8NextMin = 0xA0;
+            } else if (value == 0xED) {
+              utf8NextMax = 0x9F;
             }
+            utf3BytesChars++;
+          } else {
+            utf8BytesLeft = 3;
+            if (value == 0xF0) {
+              utf8NextMin = 0x90;
+            } else if (value == 0xF4) {
+              utf8NextMax = 0x8F;
+            }
+            utf4BytesChars++;
           }
         }
       }

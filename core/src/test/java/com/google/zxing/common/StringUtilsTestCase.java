@@ -94,6 +94,39 @@ public final class StringUtilsTestCase extends Assert {
            StandardCharsets.UTF_16.name());
   }
 
+  @Test
+  public void testInvalidUTF8Overlong() {
+    // 0xC0/0xC1 lead bytes are overlong in UTF-8; valid ISO-8859-1 should not be guessed as UTF-8
+    doTest(new byte[] { (byte) 0xC0, (byte) 0xA0 }, StandardCharsets.ISO_8859_1, "ISO8859_1");
+    doTest(new byte[] { (byte) 0xC1, (byte) 0xA0 }, StandardCharsets.ISO_8859_1, "ISO8859_1");
+    // 0xE0 followed by 0x80..0x9F is overlong in UTF-8; valid Shift_JIS should fall back to SJIS
+    doTest(new byte[] { (byte) 0xE0, (byte) 0x80, (byte) 0xB1 }, StringUtils.SHIFT_JIS_CHARSET, "SJIS");
+    doTest(new byte[] { (byte) 0xE0, (byte) 0x9F, (byte) 0xB1 }, StringUtils.SHIFT_JIS_CHARSET, "SJIS");
+  }
+
+  @Test
+  public void testInvalidUTF8Surrogate() {
+    // 0xED followed by 0xA0..0xBF encodes a UTF-16 surrogate, not valid UTF-8
+    doTest(new byte[] { (byte) 0xED, (byte) 0xA0, (byte) 0xA0 }, StandardCharsets.ISO_8859_1, "ISO8859_1");
+  }
+
+  @Test
+  public void testInvalidUTF8AboveMaxCodePoint() {
+    // 0xF4 followed by 0x90..0xBF and 0xF5..0xF7 leads are above U+10FFFF, not valid UTF-8
+    doTest(new byte[] { (byte) 0xF4, (byte) 0xA0, (byte) 0xA1, (byte) 0xA2 }, StandardCharsets.ISO_8859_1, "ISO8859_1");
+    doTest(new byte[] { (byte) 0xF5, (byte) 0xA0, (byte) 0xA1, (byte) 0xA2 }, StandardCharsets.ISO_8859_1, "ISO8859_1");
+  }
+
+  @Test
+  public void testValidUTF8Boundaries() {
+    // U+0080, U+0800, U+D7FF, U+10000, U+10FFFF
+    doTest(new byte[] { (byte) 0xC2, (byte) 0x80 }, StandardCharsets.UTF_8, "UTF8");
+    doTest(new byte[] { (byte) 0xE0, (byte) 0xA0, (byte) 0x80 }, StandardCharsets.UTF_8, "UTF8");
+    doTest(new byte[] { (byte) 0xED, (byte) 0x9F, (byte) 0xBF }, StandardCharsets.UTF_8, "UTF8");
+    doTest(new byte[] { (byte) 0xF0, (byte) 0x90, (byte) 0x80, (byte) 0x80 }, StandardCharsets.UTF_8, "UTF8");
+    doTest(new byte[] { (byte) 0xF4, (byte) 0x8F, (byte) 0xBF, (byte) 0xBF }, StandardCharsets.UTF_8, "UTF8");
+  }
+
   private static void doTest(byte[] bytes, Charset charset, String encoding) {
     Charset guessedCharset = StringUtils.guessCharset(bytes, null);
     String guessedEncoding = StringUtils.guessEncoding(bytes, null);
