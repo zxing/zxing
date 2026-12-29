@@ -202,7 +202,9 @@ final class PDF417HighLevelEncoder {
 
     ECIInput input;
     if (autoECI) {
-      input = compaction == Compaction.NUMERIC ? new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1);
+      // Text and Numeric Compaction input is plain ASCII, which needs no ECI
+      input = compaction == Compaction.NUMERIC || compaction == Compaction.TEXT ?
+          new NoECIInput(msg) : new MinimalECIInput(msg, encoding, -1);
     } else {
       input = new NoECIInput(msg);
       if (encoding == null) {
@@ -210,7 +212,22 @@ final class PDF417HighLevelEncoder {
       } else if (!DEFAULT_ENCODING.equals(encoding)) {
         CharacterSetECI eci = CharacterSetECI.getCharacterSetECI(encoding);
         if (eci != null) {
-          encodingECI(eci.getValue(), sb);
+          // A reader interprets the ASCII values that Text and Numeric Compaction produce in the current ECI.
+          // After UTF-16BE (the only CharacterSetECI that does not encode ASCII as single ASCII bytes), byte
+          // compact everything; Text or Numeric Compaction input alone is plain ASCII and needs no ECI.
+          if (eci == CharacterSetECI.UnicodeBigUnmarked) {
+            if (compaction == Compaction.AUTO) {
+              if (!encoding.newEncoder().canEncode(msg)) {
+                throw new WriterException("Non-encodable character detected in message for " + encoding);
+              }
+              compaction = Compaction.BYTE;
+            }
+            if (compaction == Compaction.BYTE) {
+              encodingECI(eci.getValue(), sb);
+            }
+          } else {
+            encodingECI(eci.getValue(), sb);
+          }
         }
       }
     }

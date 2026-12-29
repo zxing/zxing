@@ -185,6 +185,32 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test
+  public void testEncodeTextOmitsECI() throws Exception {
+    // autoECI=true never needs an ECI for Text Compaction, whose input is plain ASCII
+    for (Charset charset : new Charset[] { StandardCharsets.UTF_8, StandardCharsets.UTF_16BE }) {
+      assertEquals("\u0001?", PDF417HighLevelEncoder.encodeHighLevel("ABCD", Compaction.TEXT, charset, true));
+    }
+
+    // ECI 25 (UTF-16BE) must not precede Text or Numeric Compaction
+    assertEquals("\u0001?", PDF417HighLevelEncoder.encodeHighLevel(
+        "ABCD", Compaction.TEXT, StandardCharsets.UTF_16BE, false));
+    assertEquals("\u0386\f\u01b2", PDF417HighLevelEncoder.encodeHighLevel(
+        "1234", Compaction.NUMERIC, StandardCharsets.UTF_16BE, false));
+  }
+
+  @Test
+  public void testEncodeAutoUTF16BERejectsLoneSurrogates() throws Exception {
+    for (String bad : new String[] { "a\uD83D", "\uD83Da", "a\uDE00", "\uDE00\uD83D" }) {
+      try {
+        PDF417HighLevelEncoder.encodeHighLevel(bad, Compaction.AUTO, StandardCharsets.UTF_16BE, false);
+        fail("Expected WriterException for lone surrogate");
+      } catch (WriterException expected) {
+        // expected
+      }
+    }
+  }
+
+  @Test
   public void testEncodeTextRejectsControlChars() throws Exception {
     // Tab, LF, CR, and printable ASCII 32..126 are valid in PDF417 Text Compaction
     PDF417HighLevelEncoder.encodeHighLevel("\t\n\r ~", Compaction.TEXT, StandardCharsets.UTF_8, false);
