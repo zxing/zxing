@@ -94,6 +94,28 @@ public final class StringUtilsTestCase extends Assert {
            StandardCharsets.UTF_16.name());
   }
 
+  @Test
+  public void testInvalidUTF8Overlong() {
+    // 0xC0 0x80 is an overlong encoding of U+0000, not valid UTF-8,
+    // so it must not be guessed as UTF-8
+    byte[] bytes = new byte[] { (byte) 0xC0, (byte) 0x80 };
+    assertNotEquals(StandardCharsets.UTF_8, StringUtils.guessCharset(bytes, null));
+  }
+
+  @Test
+  public void testInvalidUTF8Surrogate() {
+    // 0xED 0xA0 0x80 encodes the UTF-16 surrogate U+D800, not valid UTF-8
+    byte[] bytes = new byte[] { (byte) 0xED, (byte) 0xA0, (byte) 0x80 };
+    assertNotEquals(StandardCharsets.UTF_8, StringUtils.guessCharset(bytes, null));
+  }
+
+  @Test
+  public void testInvalidUTF8AboveMaxCodePoint() {
+    // 0xF4 0x90 0x80 0x80 would be U+110000, above the Unicode maximum
+    byte[] bytes = new byte[] { (byte) 0xF4, (byte) 0x90, (byte) 0x80, (byte) 0x80 };
+    assertNotEquals(StandardCharsets.UTF_8, StringUtils.guessCharset(bytes, null));
+  }
+
   private static void doTest(byte[] bytes, Charset charset, String encoding) {
     Charset guessedCharset = StringUtils.guessCharset(bytes, null);
     String guessedEncoding = StringUtils.guessEncoding(bytes, null);
