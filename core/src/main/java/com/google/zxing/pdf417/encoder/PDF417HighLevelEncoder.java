@@ -416,7 +416,7 @@ final class PDF417HighLevelEncoder {
                 tmp.append((char) 27); //ll
                 continue;
               } else {
-                if (startpos + idx + 1 < count &&
+                if (idx + 1 < count &&
                     !input.isECI(startpos + idx + 1) &&
                     isPunctuation(input.charAt(startpos + idx + 1))) {
                   submode = SUBMODE_PUNCTUATION;
@@ -456,6 +456,10 @@ final class PDF417HighLevelEncoder {
     }
     if ((len % 2) != 0) {
       sb.append((char) ((h * 30) + 29)); //ps
+      if (submode == SUBMODE_PUNCTUATION) {
+        // 29 is PAL (latch to alpha) in punctuation submode
+        submode = SUBMODE_ALPHA;
+      }
     }
     return submode;
   }
