@@ -39,8 +39,9 @@ import java.util.List;
  */
 public final class ECIEncoderSet {
 
-  // List of encoders that potentially encode characters not in ISO-8859-1 in one byte.
-  private static final List<CharsetEncoder> ENCODERS = new ArrayList<>();
+  // List of charsets that potentially encode characters not in ISO-8859-1 in one byte. Only the charsets are shared
+  // because a CharsetEncoder is stateful and must not be used by multiple threads at the same time.
+  private static final List<Charset> CHARSETS = new ArrayList<>();
   static {
     String[] names = { "IBM437",
                        "ISO-8859-2",
@@ -65,7 +66,7 @@ public final class ECIEncoderSet {
     for (String name : names) {
       if (CharacterSetECI.getCharacterSetECIByName(name) != null) {
         try {
-          ENCODERS.add(Charset.forName(name).newEncoder());
+          CHARSETS.add(Charset.forName(name));
         } catch (UnsupportedCharsetException e) {
           // continue
         }
@@ -86,6 +87,7 @@ public final class ECIEncoderSet {
    */
   public ECIEncoderSet(String stringToEncode, Charset priorityCharset, int fnc1) {
     List<CharsetEncoder> neededEncoders = new ArrayList<>();
+    CharsetEncoder[] availableEncoders = new CharsetEncoder[CHARSETS.size()]; // each is created when first needed
 
     //we always need the ISO-8859-1 encoder. It is the default encoding
     neededEncoders.add(StandardCharsets.ISO_8859_1.newEncoder());
@@ -106,7 +108,11 @@ public final class ECIEncoderSet {
 
       if (!canEncode) {
         //for the character at position i we don't yet have an encoder in the list
-        for (CharsetEncoder encoder : ENCODERS) {
+        for (int j = 0; j < availableEncoders.length; j++) {
+          if (availableEncoders[j] == null) {
+            availableEncoders[j] = CHARSETS.get(j).newEncoder();
+          }
+          CharsetEncoder encoder = availableEncoders[j];
           if (target != null ? encoder.canEncode(target) : canEncode(encoder, c)) {
             //Good, we found an encoder that can encode the character. We add him to the list and continue scanning
             //the input
