@@ -18,6 +18,8 @@ package com.google.zxing.client.result;
 
 import com.google.zxing.Result;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -66,6 +68,90 @@ public final class URIResultParser extends ResultParser {
    */
   static boolean isPossiblyMaliciousURI(String uri) {
     return !ALLOWED_URI_CHARS_PATTERN.matcher(uri).matches() || containsUserInHost(uri);
+  }
+
+  /**
+   * Drops URLs whose authority contains userinfo, which may mislead the user about
+   * the true host, for example http://yourbank.com@phisher.example or the
+   * scheme-less yourbank.com@phisher.example. Returns null if no URL remains.
+   */
+  static String[] removeURLsWithUserInHost(String[] urls) {
+    if (urls == null) {
+      return null;
+    }
+    List<String> result = new ArrayList<>(urls.length);
+    for (String url : urls) {
+      if (url != null && !hasUserInHost(url)) {
+        result.add(url);
+      }
+    }
+    return result.isEmpty() ? null : result.toArray(EMPTY_STR_ARRAY);
+  }
+
+  private static boolean hasUserInHost(String uri) {
+    int length = uri.length();
+    int start = 0;
+    while (start < length && uri.charAt(start) <= ' ') {
+      start++;
+    }
+    if (start >= length) {
+      return false;
+    }
+    int authorityStart;
+    if (isSlash(uri.charAt(start))) {
+      int next = start + 1;
+      while (next < length && isTabOrNewline(uri.charAt(next))) {
+        next++;
+      }
+      if (next >= length || !isSlash(uri.charAt(next))) {
+        return false;
+      }
+      authorityStart = skipAuthorityPrefix(uri, next + 1);
+    } else {
+      authorityStart = -1;
+      for (int i = start; i < length; i++) {
+        char c = uri.charAt(i);
+        if (c == '@') {
+          return true;
+        }
+        if (c == '/' || c == '?' || c == '#') {
+          return false;
+        }
+        if (c == ':') {
+          authorityStart = skipAuthorityPrefix(uri, i + 1);
+          break;
+        }
+      }
+      if (authorityStart < 0) {
+        return false;
+      }
+    }
+    for (int i = authorityStart; i < length; i++) {
+      char c = uri.charAt(i);
+      if (c == '@') {
+        return true;
+      }
+      if (c == '/' || c == '?' || c == '#') {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isSlash(char c) {
+    return c == '/' || c == '\\';
+  }
+
+  private static boolean isTabOrNewline(char c) {
+    return c == '\t' || c == '\n' || c == '\r';
+  }
+
+  private static int skipAuthorityPrefix(String uri, int index) {
+    int length = uri.length();
+    while (index < length && (isSlash(uri.charAt(index)) || isTabOrNewline(uri.charAt(index)))) {
+      index++;
+    }
+    return index;
   }
 
   /**

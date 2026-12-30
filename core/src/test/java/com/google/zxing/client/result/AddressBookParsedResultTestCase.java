@@ -46,6 +46,58 @@ public final class AddressBookParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testContactURLsWithUserInHostAreDropped() {
+    doTest("MECARD:N:Sean Owen;URL:http://yourbank.com@phisher.example;URL:https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {"https://example.com"}, null, null);
+    doTest("MECARD:N:Sean Owen;URL:yourbank.com@phisher.example;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\nURL:http://yourbank.com@phisher.example\r\n" +
+           "URL:https://example.com\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {"https://example.com"}, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\nURL:yourbank.com@phisher.example\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    // Scheme-less and protocol-relative forms with :// in path/query, extra slashes, or leading whitespace
+    doTest("MECARD:N:Sean Owen;URL:yourbank.com@phisher.example/?next=https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("MECARD:N:Sean Owen;URL://yourbank.com@phisher.example/?next=https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("MECARD:N:Sean Owen;URL:///yourbank.com@phisher.example;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\n" +
+           "URL;ENCODING=QUOTED-PRINTABLE:=20//yourbank.com@phisher.example\r\n" +
+           "URL:http:/\\n/yourbank.com@phisher.example\r\n" +
+           "URL:http:\\\\/yourbank.com@phisher.example\r\n" +
+           "URL:http:yourbank.com@phisher.example\r\n" +
+           "URL:yourbank.com:pass@phisher.example\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    // Legitimate URLs with '@' outside the authority must be preserved
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\n" +
+           "URL:https://example.com/@user\r\n" +
+           "URL:example.com/@user\r\n" +
+           "URL:https://example.com?email=alice@example.com\r\n" +
+           "URL:https://example.com#alice@example.com\r\n" +
+           "URL:https://example.com/events?time=12:00&email=alice@example.com\r\n" +
+           "URL:example.com/path?x=foo://@\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {
+               "https://example.com/@user",
+               "example.com/@user",
+               "https://example.com?email=alice@example.com",
+               "https://example.com#alice@example.com",
+               "https://example.com/events?time=12:00&email=alice@example.com",
+               "example.com/path?x=foo://@"
+           }, null, null);
+  }
+
+  @Test
   public void testAddressBookAU() {
     doTest("MEMORY:foo\r\nNAME1:Sean\r\nTEL1:+12125551212\r\n",
         null, new String[] {"Sean"}, null, null, null, new String[] {"+12125551212"}, null, null, null, null, "foo");
