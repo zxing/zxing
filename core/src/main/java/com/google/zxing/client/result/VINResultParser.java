@@ -117,6 +117,9 @@ public final class VINResultParser extends ResultParser {
     if (isNorthAmerican(wmi)) {
       // 49 CFR 565.15: an alphabetic position 7 means the model year is in 2010-2039,
       // a numeric one means 1980-2009. Only North American WMIs are known to follow it.
+      // The rule covers passenger cars, MPVs and trucks <= 10,000 lb GVWR. Other vehicles
+      // (motorcycles, trailers, heavier trucks) may not follow it, and a stateless parser
+      // can't tell them apart from the VIN alone, so they are read the same way.
       if (position7 >= 'A' && position7 <= 'Z') {
         year += 30;
       }
@@ -151,7 +154,15 @@ public final class VINResultParser extends ResultParser {
 
   private static boolean isNorthAmerican(CharSequence wmi) {
     char c1 = wmi.charAt(0);
-    return c1 >= '1' && c1 <= '5';
+    if (c1 >= '1' && c1 <= '5') {
+      return true;
+    }
+    if (c1 == '7') {
+      char c2 = wmi.charAt(1);
+      // 7F-70 is allocated to the US (7A-7E is New Zealand)
+      return (c2 >= 'F' && c2 <= 'Z') || (c2 >= '0' && c2 <= '9');
+    }
+    return false;
   }
 
   private static String countryCode(CharSequence wmi) {
@@ -167,6 +178,11 @@ public final class VINResultParser extends ResultParser {
       case '3':
         if (c2 >= 'A' && c2 <= 'W') {
           return "MX";
+        }
+        break;
+      case '7':
+        if ((c2 >= 'F' && c2 <= 'Z') || (c2 >= '0' && c2 <= '9')) {
+          return "US";
         }
         break;
       case '9':
