@@ -22,7 +22,7 @@
   <skin>
     <groupId>org.apache.maven.skins</groupId>
     <artifactId>maven-fluido-skin</artifactId>
-    <version>1.8</version>
+    <version>2.0.0-M11</version>
   </skin>
 
   <body>
