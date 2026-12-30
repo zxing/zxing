@@ -78,7 +78,8 @@ public final class CalendarParsedResult extends ParsedResult {
 
     this.startAllDay = startString.length() == 8;
     if (endString == null) {
-      long durationMS = parseDurationMS(durationString);
+      TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : TimeZone.getDefault();
+      long durationMS = parseDurationMS(durationString, start, localZone);
       end = durationMS < 0L ? -1L : start + durationMS;
       this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
@@ -227,7 +228,7 @@ public final class CalendarParsedResult extends ParsedResult {
     return format.format(date);
   }
 
-  private static long parseDurationMS(CharSequence durationString) {
+  private static long parseDurationMS(CharSequence durationString, long start, TimeZone localZone) {
     if (durationString == null) {
       return -1L;
     }
@@ -236,19 +237,38 @@ public final class CalendarParsedResult extends ParsedResult {
       return -1L;
     }
     long durationMS = 0L;
+    long nominalDaysMS = 0L;
     boolean hasField = false;
     for (int i = 0; i < RFC2445_DURATION_FIELD_UNITS.length; i++) {
       String fieldValue = m.group(i + 1);
       if (fieldValue != null) {
         hasField = true;
         try {
-          durationMS += RFC2445_DURATION_FIELD_UNITS[i] * Integer.parseInt(fieldValue);
+          long amount = RFC2445_DURATION_FIELD_UNITS[i] * Integer.parseInt(fieldValue);
+          durationMS += amount;
+          if (i < 2) {
+            nominalDaysMS += amount;
+          }
         } catch (NumberFormatException ignored) {
           return -1L;
         }
       }
     }
+    if (localZone != null && nominalDaysMS > 0L) {
+      // RFC 5545 section 3.3.6: add weeks/days on the local calendar before elapsed hours/minutes.
+      int startOffset = localZone.getOffset(start);
+      long targetWallTime = start + startOffset + nominalDaysMS;
+      durationMS += startOffset - offsetForLocalTime(targetWallTime, localZone);
+    }
     return hasField ? durationMS : -1L;
+  }
+
+  private static int offsetForLocalTime(long wallTime, TimeZone zone) {
+    // At an overlap pick the first occurrence; in a gap use the offset preceding the change
+    // (RFC 5545 section 3.3.5). Else use the offset that maps back to this wall time.
+    int earlierOffset = zone.getOffset(wallTime - RFC2445_DURATION_FIELD_UNITS[1]);
+    int offset = zone.getOffset(wallTime - earlierOffset);
+    return zone.getOffset(wallTime - offset) == offset ? offset : earlierOffset;
   }
 
   private static long parseDateTimeString(String dateTimeString, String pattern, TimeZone timeZone)
