@@ -92,6 +92,32 @@ public final class CalendarParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testNominalAndElapsedDurationsAcrossDST() {
+    TimeZone previous = TimeZone.getDefault();
+    try {
+      TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260307T120000\r\nDURATION:P1D\r\nEND:VEVENT",
+          null, null, null, "20260307T170000Z", "20260308T160000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20261031T120000\r\nDURATION:P1D\r\nEND:VEVENT",
+          null, null, null, "20261031T160000Z", "20261101T170000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260302T120000\r\nDURATION:P1W\r\nEND:VEVENT",
+          null, null, null, "20260302T170000Z", "20260309T160000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260307T120000\r\nDURATION:P1DT2H\r\nEND:VEVENT",
+          null, null, null, "20260307T170000Z", "20260308T180000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260307T120000\r\nDURATION:PT24H\r\nEND:VEVENT",
+          null, null, null, "20260307T170000Z", "20260308T170000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260307T120000Z\r\nDURATION:P1D\r\nEND:VEVENT",
+          null, null, null, "20260307T120000Z", "20260308T120000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260101T013000\r\nDURATION:P304D\r\nEND:VEVENT",
+          null, null, null, "20260101T063000Z", "20261101T053000Z");
+      doTest("BEGIN:VEVENT\r\nDTSTART:20260307T023000\r\nDURATION:P1D\r\nEND:VEVENT",
+          null, null, null, "20260307T073000Z", "20260308T073000Z");
+    } finally {
+      TimeZone.setDefault(previous);
+    }
+  }
+
+  @Test
   public void testNoVCalendar() {
     doTest(
         "BEGIN:VEVENT\r\n" +
