@@ -89,13 +89,13 @@ public final class Encoder {
         Boolean.parseBoolean(hints.get(EncodeHintType.QR_COMPACT).toString());
 
     // Determine what character encoding has been specified by the caller, if any
-    Charset encoding = DEFAULT_BYTE_MODE_ENCODING;
+    Charset encoding = null;
     boolean hasEncodingHint = hints != null && hints.containsKey(EncodeHintType.CHARACTER_SET);
     if (hasEncodingHint) {
       try {
         encoding = Charset.forName(hints.get(EncodeHintType.CHARACTER_SET).toString());
       } catch (UnsupportedCharsetException ignore) {
-        //ignore the encodingHint and use the DEFAULT_BYTE_MODE_ENCODING
+        //ignore the encodingHint
       }
     }
 
@@ -108,7 +108,7 @@ public final class Encoder {
         requestedVersion = Version.getVersionForNumber(versionNumber);
       }
 
-      Charset priorityEncoding = encoding.equals(DEFAULT_BYTE_MODE_ENCODING) ? null : encoding;
+      Charset priorityEncoding = DEFAULT_BYTE_MODE_ENCODING.equals(encoding) ? null : encoding;
       MinimalEncoder.ResultList rn =
           MinimalEncoder.encode(content, requestedVersion, priorityEncoding, hasGS1FormatHint, ecLevel);
 
@@ -117,6 +117,12 @@ public final class Encoder {
       version = rn.getVersion();
 
     } else {
+
+      if (encoding == null) {
+        // Characters that the default encoding lacks would be replaced with '?'
+        encoding = DEFAULT_BYTE_MODE_ENCODING.newEncoder().canEncode(content) ?
+            DEFAULT_BYTE_MODE_ENCODING : StandardCharsets.UTF_8;
+      }
 
       // Pick an encoding mode appropriate for the content. Note that this will not attempt to use
       // multiple modes / segments even if that were more efficient.
@@ -127,7 +133,7 @@ public final class Encoder {
       BitArray headerBits = new BitArray();
 
       // Append ECI segment if applicable
-      if (mode == Mode.BYTE && hasEncodingHint) {
+      if (mode == Mode.BYTE && (hasEncodingHint || !encoding.equals(DEFAULT_BYTE_MODE_ENCODING))) {
         CharacterSetECI eci = CharacterSetECI.getCharacterSetECI(encoding);
         if (eci != null) {
           appendECI(eci, headerBits);

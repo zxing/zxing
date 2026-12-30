@@ -24,6 +24,7 @@ import com.google.zxing.aztec.encoder.Encoder;
 import com.google.zxing.common.BitMatrix;
 
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -60,6 +61,10 @@ public final class AztecWriter implements Writer {
                                   Charset charset, int eccPercent, int layers) {
     if (format != BarcodeFormat.AZTEC) {
       throw new IllegalArgumentException("Can only encode AZTEC, but got " + format);
+    }
+    if (charset == null && !StandardCharsets.ISO_8859_1.newEncoder().canEncode(contents)) {
+      // Characters that the default encoding lacks would be replaced with '?'
+      charset = StandardCharsets.UTF_8;
     }
     AztecCode aztec = Encoder.encode(contents, eccPercent, layers, charset);
     return renderResult(aztec, width, height);

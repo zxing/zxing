@@ -35,7 +35,9 @@ public enum EncodeHintType {
   ERROR_CORRECTION,
 
   /**
-   * Specifies what character encoding to use where applicable (type {@link String})
+   * Specifies what character encoding to use where applicable (type {@link String}).
+   * Without this hint, QR Code and Aztec use ISO-8859-1, or UTF-8 with an ECI if the contents
+   * have characters that are not in ISO-8859-1.
    */
   CHARACTER_SET,
 
