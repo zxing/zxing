@@ -87,7 +87,7 @@ public final class ECIEncoderSet {
    */
   public ECIEncoderSet(String stringToEncode, Charset priorityCharset, int fnc1) {
     List<CharsetEncoder> neededEncoders = new ArrayList<>();
-    List<CharsetEncoder> availableEncoders = null; // created when the first character needs them
+    CharsetEncoder[] availableEncoders = new CharsetEncoder[CHARSETS.size()]; // each is created when first needed
 
     //we always need the ISO-8859-1 encoder. It is the default encoding
     neededEncoders.add(StandardCharsets.ISO_8859_1.newEncoder());
@@ -108,13 +108,11 @@ public final class ECIEncoderSet {
 
       if (!canEncode) {
         //for the character at position i we don't yet have an encoder in the list
-        if (availableEncoders == null) {
-          availableEncoders = new ArrayList<>(CHARSETS.size());
-          for (Charset charset : CHARSETS) {
-            availableEncoders.add(charset.newEncoder());
+        for (int j = 0; j < availableEncoders.length; j++) {
+          if (availableEncoders[j] == null) {
+            availableEncoders[j] = CHARSETS.get(j).newEncoder();
           }
-        }
-        for (CharsetEncoder encoder : availableEncoders) {
+          CharsetEncoder encoder = availableEncoders[j];
           if (target != null ? encoder.canEncode(target) : canEncode(encoder, c)) {
             //Good, we found an encoder that can encode the character. We add him to the list and continue scanning
             //the input
