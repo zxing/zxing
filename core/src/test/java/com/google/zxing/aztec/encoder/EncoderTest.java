@@ -134,6 +134,24 @@ public final class EncoderTest extends Assert {
   }
 
   @Test
+  public void testAztecWriterDefaultCharacterSet() throws Exception {
+    AztecWriter writer = new AztecWriter();
+    // ISO-8859-1 can represent this, so no ECI is added
+    assertEquals(Encoder.encode("Espa\u00F1ol").getMatrix(), writer.encode("Espa\u00F1ol", BarcodeFormat.AZTEC, 0, 0));
+    String[] contents = {
+        "\u041F\u0440\u0438\u0432\u0435\u0442", "\u6F22\u5B57", "1 \u20AC", "\uD83D\uDE00"
+    };
+    for (String content : contents) {
+      BitMatrix matrix = writer.encode(content, BarcodeFormat.AZTEC, 0, 0);
+      AztecCode aztec = Encoder.encode(content, Encoder.DEFAULT_EC_PERCENT, Encoder.DEFAULT_AZTEC_LAYERS, UTF_8);
+      assertEquals(aztec.getMatrix(), matrix);
+      AztecDetectorResult r =
+          new AztecDetectorResult(matrix, NO_POINTS, aztec.isCompact(), aztec.getCodeWords(), aztec.getLayers(), 0);
+      assertEquals(content, new Decoder().decode(r).getText());
+    }
+  }
+
+  @Test
   public void testAztecWriter() throws Exception {
     testWriter("Espa\u00F1ol", null, 25, true, 1);                   // Without ECI (implicit ISO-8859-1)
     testWriter("Espa\u00F1ol", ISO_8859_1, 25, true, 1);             // Explicit ISO-8859-1

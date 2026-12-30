@@ -21,6 +21,8 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.Writer;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.common.DecoderResult;
+import com.google.zxing.qrcode.decoder.Decoder;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.qrcode.encoder.ByteMatrix;
 import com.google.zxing.qrcode.encoder.QRCode;
@@ -31,6 +33,7 @@ import org.junit.Test;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -104,6 +107,37 @@ public final class QRCodeWriterTestCase extends Assert {
     assertNotNull(matrix);
     assertEquals(strangeWidth, matrix.getWidth());
     assertEquals(strangeHeight, matrix.getHeight());
+  }
+
+  @Test
+  public void testDefaultCharacterSet() throws Exception {
+    // ISO-8859-1 can represent this, so it stays one byte per character
+    assertArrayEquals("Espa\u00F1ol".getBytes(StandardCharsets.ISO_8859_1), encodeAndDecode("Espa\u00F1ol", null));
+    String[] contents = {
+        "\u041F\u0440\u0438\u0432\u0435\u0442", "\u6F22\u5B57", "1 \u20AC", "\uD83D\uDE00"
+    };
+    for (String content : contents) {
+      assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), encodeAndDecode(content, null));
+      // An unsupported character set is ignored
+      assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), encodeAndDecode(content, "NoSuchCharset"));
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+      Writer writer = new QRCodeWriter();
+      assertEquals(writer.encode(content, BarcodeFormat.QR_CODE, 0, 0, hints),
+          writer.encode(content, BarcodeFormat.QR_CODE, 0, 0));
+    }
+  }
+
+  private static byte[] encodeAndDecode(String content, String characterSet) throws Exception {
+    Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+    hints.put(EncodeHintType.MARGIN, 0);
+    if (characterSet != null) {
+      hints.put(EncodeHintType.CHARACTER_SET, characterSet);
+    }
+    BitMatrix matrix = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints);
+    DecoderResult result = new Decoder().decode(matrix);
+    assertEquals(content, result.getText());
+    return result.getByteSegments().get(0);
   }
 
   private static void compareToGoldenFile(String contents,
