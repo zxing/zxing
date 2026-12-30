@@ -44,6 +44,23 @@ public final class VINParsedResultTestCase extends Assert {
     doTest("LJCPCBLCX11000237", "LJC", "PCBLCX", "11000237", "CN", "PCBLC", 2001, '1', "000237");
   }
 
+  @Test
+  public void testModelYear() {
+    // Alphabetic position 7: model year 2010-2039
+    doTest("5YJ3E1EA2KF317000", "5YJ", "3E1EA2", "KF317000", "US", "3E1EA", 2019, 'F', "317000");
+    doTest("1HGCV1F36LA000123", "1HG", "CV1F36", "LA000123", "US", "CV1F3", 2020, 'A', "000123");
+    doTest("2T1BURHE7AC000456", "2T1", "BURHE7", "AC000456", "CA", "BURHE", 2010, 'C', "000456");
+    doTest("5YJ3E1EA41F317000", "5YJ", "3E1EA4", "1F317000", "US", "3E1EA", 2031, 'F', "317000");
+    // Expanded US WMI range 7F-70 (2010-2039)
+    doTest("7SAYGDEE2PF000123", "7SA", "YGDEE2", "PF000123", "US", "YGDEE", 2023, 'F', "000123");
+    // Numeric position 7: model year 1980-2009
+    doTest("1G4AH690XBG000001", "1G4", "AH690X", "BG000001", "US", "AH690", 1981, 'G', "000001");
+    doTest("1FTRW08L81KA00001", "1FT", "RW08L8", "1KA00001", "US", "RW08L", 2001, 'K', "A00001");
+    // Non-North American WMIs keep the 1984-2013 window (including A-D -> 2010-2013 and 7A-7E NZ)
+    doTest("LJCPCBLCXA1000237", "LJC", "PCBLCX", "A1000237", "CN", "PCBLC", 2010, '1', "000237");
+    doTest("7A8GF0B07K0000001", "7A8", "GF0B07", "K0000001", null, "GF0B0", 1989, '0', "000001");
+  }
+
   private static void doTest(String contents,
                              String wmi,
                              String vds,
