@@ -613,6 +613,16 @@ public class PDF417DecoderTestCase extends Assert {
   }
 
   @Test
+  public void testECIAfterPunctuationPadding() throws Exception {
+    // Text Compaction ending in punctuation submode is padded with 29, which latches to alpha (PAL)
+    // there, so text encoded after a following ECI must resume in alpha submode. Here the ECI selects
+    // UTF-16BE, whose bytes "~~;;~~" are then text compacted.
+    encodeDecode("~;1~;\u7e7e\u3b3b\u7e7e", Charset.forName("Shift_JIS"), true, true);
+    encodeDecode(" 1;;;\u7e7e\u7e7e\u7e7e;", null, true, true);
+    encodeDecode("1;;;;~~~~~\u65e5", Charset.forName("Shift_JIS"), true, true);
+  }
+
+  @Test
   public void testBinaryMultiECI() throws Exception {
     //Test the cases described in 5.5.5.3 "ECI and Byte Compaction mode using latch 924 and 901"
     performDecodeTest(new int[] {5, 927, 4, 913, 200}, "\u010c");

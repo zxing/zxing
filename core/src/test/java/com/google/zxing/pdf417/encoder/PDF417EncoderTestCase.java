@@ -199,6 +199,15 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test
+  public void testEncodeTextLatchesToPunctuationAfterOffset() throws Exception {
+    // Text that does not start the message must still latch to punctuation, rather than shift per character
+    String text = PDF417HighLevelEncoder.encodeHighLevel("A1;;;;", Compaction.AUTO, null, false);
+    String numericThenText =
+        PDF417HighLevelEncoder.encodeHighLevel("1234567890123A1;;;;", Compaction.AUTO, null, false);
+    assertTrue(numericThenText.endsWith((char) 900 + text));
+  }
+
+  @Test
   public void testEncodeAutoUTF16BERejectsLoneSurrogates() throws Exception {
     for (String bad : new String[] { "a\uD83D", "\uD83Da", "a\uDE00", "\uDE00\uD83D" }) {
       try {
