@@ -67,24 +67,49 @@ public final class CalendarParsedResult extends ParsedResult {
                               String description,
                               double latitude,
                               double longitude) {
+    this(summary, startString, null, endString, null, durationString, location, organizer, attendees, description,
+        latitude, longitude);
+  }
+
+  /**
+   * @param startTimeZoneID ID of the time zone that the start is given in, like "Europe/Vienna", or {@code null}
+   * @param endTimeZoneID the same for the end
+   */
+  CalendarParsedResult(String summary,
+                       String startString,
+                       String startTimeZoneID,
+                       String endString,
+                       String endTimeZoneID,
+                       String durationString,
+                       String location,
+                       String organizer,
+                       String[] attendees,
+                       String description,
+                       double latitude,
+                       double longitude) {
     super(ParsedResultType.CALENDAR);
     this.summary = summary;
 
+    TimeZone startZone = startString.endsWith("Z") ? null : TimeZone.getDefault();
+    String startUTC = localTimeToUTC(startString, startTimeZoneID);
+    if (!startUTC.equals(startString)) {
+      startZone = TimeZone.getTimeZone(startTimeZoneID);
+    }
+
     try {
-      this.start = parseDate(startString);
+      this.start = parseDate(startUTC);
     } catch (ParseException pe) {
       throw new IllegalArgumentException(pe.toString());
     }
 
     this.startAllDay = startString.length() == 8;
     if (endString == null) {
-      TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : TimeZone.getDefault();
-      long durationMS = parseDurationMS(durationString, start, localZone);
+      long durationMS = parseDurationMS(durationString, start, startAllDay ? null : startZone);
       end = durationMS < 0L ? -1L : start + durationMS;
       this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
       try {
-        this.end = parseDate(endString);
+        this.end = parseDate(localTimeToUTC(endString, endTimeZoneID));
       } catch (ParseException pe) {
         throw new IllegalArgumentException(pe.toString());
       }
@@ -211,6 +236,36 @@ public final class CalendarParsedResult extends ParsedResult {
       return parseDateTimeString(when.substring(0, 15), "yyyyMMdd'T'HHmmss", TimeZone.getTimeZone("GMT"));
     }
     return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", TimeZone.getDefault());
+  }
+
+  /**
+   * Converts a local time in a given time zone to UTC, in the same RFC 2445 format.
+   *
+   * @param when the date or date-time to convert
+   * @param timeZoneID ID of the time zone, like "Europe/Vienna", or {@code null}
+   * @return the time in UTC; or the input, if it can't be converted or the time zone is not known or ambiguous
+   */
+  private static String localTimeToUTC(String when, String timeZoneID) {
+    if (timeZoneID == null || when.length() != 15 || !DATE_TIME.matcher(when).matches()) {
+      return when; // A date only, already UTC, or invalid
+    }
+    boolean isUTC = "UTC".equals(timeZoneID) || "GMT".equals(timeZoneID);
+    if (!isUTC && timeZoneID.length() <= 3) {
+      return when; // An abbreviation like "CST", which means different zones in different countries
+    }
+    TimeZone timeZone = TimeZone.getTimeZone(timeZoneID);
+    if (!isUTC && "GMT".equals(timeZone.getID())) {
+      return when; // GMT is what getTimeZone() returns for an ID that it does not know
+    }
+    try {
+      long time = parseDateTimeString(when, "yyyyMMdd'T'HHmmss", timeZone);
+      DateFormat format = new SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.ENGLISH);
+      format.setTimeZone(TimeZone.getTimeZone("GMT"));
+      String utc = format.format(time);
+      return DATE_TIME.matcher(utc).matches() ? utc : when; // The end of year 9999 may become year 10000
+    } catch (ParseException ignored) {
+      return when;
+    }
   }
 
   private static String format(boolean allDay, long date) {

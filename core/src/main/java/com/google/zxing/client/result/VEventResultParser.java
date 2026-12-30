@@ -84,7 +84,9 @@ public final class VEventResultParser extends ResultParser {
     try {
       return new CalendarParsedResult(summary,
                                       start,
+                                      matchTimeZoneID("DTSTART", vEventText),
                                       end,
+                                      matchTimeZoneID("DTEND", vEventText),
                                       duration,
                                       location,
                                       organizer,
@@ -101,6 +103,19 @@ public final class VEventResultParser extends ResultParser {
                                                       String rawText) {
     List<String> values = VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false);
     return values == null || values.isEmpty() ? null : values.get(0);
+  }
+
+  private static String matchTimeZoneID(CharSequence prefix, String rawText) {
+    List<String> values = VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false);
+    if (values != null && !values.isEmpty()) {
+      // The parameters follow the value
+      for (String parameter : values.subList(1, values.size())) {
+        if (parameter.regionMatches(true, 0, "TZID=", 0, 5)) {
+          return parameter.substring(5);
+        }
+      }
+    }
+    return null;
   }
 
   private static String[] matchVCardPrefixedField(CharSequence prefix, String rawText) {
