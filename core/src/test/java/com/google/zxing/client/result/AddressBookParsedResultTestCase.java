@@ -60,6 +60,41 @@ public final class AddressBookParsedResultTestCase extends Assert {
     doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\nURL:yourbank.com@phisher.example\r\nEND:VCARD",
            null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
            null, null, null);
+    // Scheme-less and protocol-relative forms with :// in path/query, extra slashes, or leading whitespace
+    doTest("MECARD:N:Sean Owen;URL:yourbank.com@phisher.example/?next=https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("MECARD:N:Sean Owen;URL://yourbank.com@phisher.example/?next=https://example.com;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("MECARD:N:Sean Owen;URL:///yourbank.com@phisher.example;;",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\n" +
+           "URL;ENCODING=QUOTED-PRINTABLE:=20//yourbank.com@phisher.example\r\n" +
+           "URL:http:/\\n/yourbank.com@phisher.example\r\n" +
+           "URL:http:\\\\/yourbank.com@phisher.example\r\n" +
+           "URL:http:yourbank.com@phisher.example\r\n" +
+           "URL:yourbank.com:pass@phisher.example\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           null, null, null);
+    // Legitimate URLs with '@' outside the authority must be preserved
+    doTest("BEGIN:VCARD\r\nN:Owen;Sean\r\n" +
+           "URL:https://example.com/@user\r\n" +
+           "URL:example.com/@user\r\n" +
+           "URL:https://example.com?email=alice@example.com\r\n" +
+           "URL:https://example.com#alice@example.com\r\n" +
+           "URL:https://example.com/events?time=12:00&email=alice@example.com\r\n" +
+           "URL:example.com/path?x=foo://@\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null,
+           new String[] {
+               "https://example.com/@user",
+               "example.com/@user",
+               "https://example.com?email=alice@example.com",
+               "https://example.com#alice@example.com",
+               "https://example.com/events?time=12:00&email=alice@example.com",
+               "example.com/path?x=foo://@"
+           }, null, null);
   }
 
   @Test

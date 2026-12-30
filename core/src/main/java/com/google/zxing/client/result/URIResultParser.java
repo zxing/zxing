@@ -79,41 +79,87 @@ public final class URIResultParser extends ResultParser {
     if (urls == null) {
       return null;
     }
-    List<String> result = new ArrayList<>();
+    List<String> result = new ArrayList<>(urls.length);
     for (String url : urls) {
       if (url != null && !hasUserInHost(url)) {
         result.add(url);
       }
     }
-    return result.isEmpty() ? null : result.toArray(new String[result.size()]);
+    return result.isEmpty() ? null : result.toArray(EMPTY_STR_ARRAY);
   }
 
   private static boolean hasUserInHost(String uri) {
-    if (containsUserInHost(uri)) {
-      return true;
+    int length = uri.length();
+    int start = 0;
+    while (start < length && uri.charAt(start) <= ' ') {
+      start++;
     }
-    int authorityStart = 0;
-    int schemeEnd = uri.indexOf("://");
-    if (schemeEnd >= 0) {
-      authorityStart = schemeEnd + 3;
-    } else if (uri.startsWith("//")) {
-      authorityStart = 2;
+    if (start >= length) {
+      return false;
     }
-    int authorityEnd = uri.length();
-    for (int i = authorityStart; i < uri.length(); i++) {
-      char c = uri.charAt(i);
-      if (c == '/' || c == '?' || c == '#') {
-        authorityEnd = i;
-        break;
+    int authorityStart;
+    if (isSlash(uri.charAt(start))) {
+      int next = start + 1;
+      while (next < length && isTabOrNewline(uri.charAt(next))) {
+        next++;
+      }
+      if (next >= length || !isSlash(uri.charAt(next))) {
+        return false;
+      }
+      authorityStart = skipAuthorityPrefix(uri, next + 1);
+    } else {
+      authorityStart = -1;
+      for (int i = start; i < length; i++) {
+        char c = uri.charAt(i);
+        if (c == '@') {
+          return true;
+        }
+        if (c == '/' || c == '?' || c == '#') {
+          return false;
+        }
+        if (c == ':') {
+          authorityStart = skipAuthorityPrefix(uri, i + 1);
+          break;
+        }
+      }
+      if (authorityStart < 0) {
+        return false;
       }
     }
-    int atIndex = uri.indexOf('@', authorityStart);
-    return atIndex >= 0 && atIndex < authorityEnd;
+    for (int i = authorityStart; i < length; i++) {
+      char c = uri.charAt(i);
+      if (c == '@') {
+        return true;
+      }
+      if (c == '/' || c == '?' || c == '#') {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isSlash(char c) {
+    return c == '/' || c == '\\';
+  }
+
+  private static boolean isTabOrNewline(char c) {
+    return c == '\t' || c == '\n' || c == '\r';
+  }
+
+  private static int skipAuthorityPrefix(String uri, int index) {
+    int length = uri.length();
+    while (index < length && (isSlash(uri.charAt(index)) || isTabOrNewline(uri.charAt(index)))) {
+      index++;
+    }
+    return index;
   }
 
   /**
-   * Linear scan for userinfo in the authority portion of a URI, avoiding the
-   * backtracking a regular expression for this pattern can exhibit on long inputs.
+   * Linear equivalent of finding {@code :/*([^/@]+)@[^/]+} anywhere in the URI, i.e. user/password
+   * syntax in the authority. A regex with {@link java.util.regex.Matcher#find()} backtracks
+   * quadratically here because ':' is itself a member of the userinfo class {@code [^/@]}, so a
+   * scheme followed by a long run of ':' restarts the greedy scan at every colon. This scans from
+   * each '@' instead, examining each character a constant number of times.
    */
   private static boolean containsUserInHost(String uri) {
     int length = uri.length();
