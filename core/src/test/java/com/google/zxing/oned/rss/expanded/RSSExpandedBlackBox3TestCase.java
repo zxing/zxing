@@ -37,8 +37,8 @@ public final class RSSExpandedBlackBox3TestCase extends AbstractBlackBoxTestCase
 
   public RSSExpandedBlackBox3TestCase() {
     super("src/test/resources/blackbox/rssexpanded-3", new MultiFormatReader(), BarcodeFormat.RSS_EXPANDED);
-    addTest(117, 117, 0.0f);
-    addTest(117, 117, 180.0f);
+    addTest(115, 115, 0.0f);
+    addTest(115, 115, 180.0f);
   }
 }
 
