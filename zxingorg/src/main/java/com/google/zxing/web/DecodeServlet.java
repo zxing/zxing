@@ -344,7 +344,30 @@ public final class DecodeServlet extends HttpServlet {
           continue;
         }
 
-        return processResponse(connection, responseCode, currentURIString);
+        if (responseCode != HttpServletResponse.SC_OK) {
+          log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
+          return DecodeOutcome.error("badurl");
+        }
+        long contentLength = connection.getContentLengthLong();
+        if (contentLength == 0) {
+          log.info("Empty content length: " + currentURIString);
+          return DecodeOutcome.error(HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
+        }
+        if (contentLength > MAX_IMAGE_SIZE) {
+          log.info("Too large: " + currentURIString);
+          return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+        }
+        // Assume we'll only handle image/* content types
+        String contentType = connection.getContentType();
+        if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+          log.info("Wrong content type " + contentType + ": " + currentURIString);
+          return DecodeOutcome.error(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
+        }
+
+        try (InputStream is = connection.getInputStream()) {
+          log.info("Decoding " + currentURIString);
+          return processStream(is);
+        }
       } catch (IOException ioe) {
         log.info("Error " + ioe + " processing " + currentURIString);
         return DecodeOutcome.error("badurl");
@@ -353,35 +376,6 @@ public final class DecodeServlet extends HttpServlet {
       }
     }
 
-  }
-
-  static DecodeOutcome processResponse(HttpURLConnection connection,
-                                       int responseCode,
-                                       String currentURIString) throws ServletException, IOException {
-    if (responseCode != HttpServletResponse.SC_OK) {
-      log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
-      return DecodeOutcome.error("badurl");
-    }
-    long contentLength = connection.getContentLengthLong();
-    if (contentLength == 0) {
-      log.info("Empty content length: " + currentURIString);
-      return DecodeOutcome.error(HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
-    }
-    if (contentLength > MAX_IMAGE_SIZE) {
-      log.info("Too large: " + currentURIString);
-      return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-    }
-    // Assume we'll only handle image/* content types
-    String contentType = connection.getContentType();
-    if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-      log.info("Wrong content type " + contentType + ": " + currentURIString);
-      return DecodeOutcome.error(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
-    }
-
-    try (InputStream is = connection.getInputStream()) {
-      log.info("Decoding " + currentURIString);
-      return processStream(is);
-    }
   }
 
   private boolean isBlockedURL(String uriString) {
@@ -679,7 +673,7 @@ public final class DecodeServlet extends HttpServlet {
     }
   }
 
-  static DecodeOutcome processImage(BufferedImage image) throws ServletException {
+  private static DecodeOutcome processImage(BufferedImage image) throws ServletException {
 
     LuminanceSource source = new BufferedImageLuminanceSource(image);
     BinaryBitmap bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(source));
