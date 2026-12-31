@@ -201,9 +201,7 @@ public final class HighLevelEncoder {
       if (context.hasMoreCharacters() && context.getCurrentChar() == 0x1D) {
         context.pos++;
       }
-    }
-
-    if (msg.startsWith(MACRO_05_HEADER) && msg.endsWith(MACRO_TRAILER)) {
+    } else if (msg.startsWith(MACRO_05_HEADER) && msg.endsWith(MACRO_TRAILER)) {
       context.writeCodeword(MACRO_05);
       context.setSkipAtEnd(2);
       context.pos += MACRO_05_HEADER.length();

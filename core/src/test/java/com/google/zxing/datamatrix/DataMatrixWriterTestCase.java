@@ -153,6 +153,36 @@ public final class DataMatrixWriterTestCase extends Assert {
   }
 
   @Test
+  public void testGS1DataMatrixWithMacroHeaders() throws Exception {
+    Map<DecodeHintType,Object> gs1DecodeHints = Collections.singletonMap(DecodeHintType.ASSUME_GS1, Boolean.TRUE);
+    String[] payloads = {
+        "[)>\u001e05\u001d1234\u001e\u0004",
+        "[)>\u001e05\u001d\u001d1234\u001e\u0004",
+        "[)>\u001e06\u001d\u001d1234\u001e\u0004"
+    };
+
+    for (String payload : payloads) {
+      String encoded = HighLevelEncoder.encodeHighLevel(
+          payload, SymbolShapeHint.FORCE_NONE, null, null, false, true);
+      assertEquals(232, encoded.charAt(0));
+      assertNotEquals(236, encoded.charAt(1));
+      assertNotEquals(237, encoded.charAt(1));
+
+      for (boolean compact : new boolean[] {false, true}) {
+        Map<EncodeHintType,Object> encodeHints = new EnumMap<>(EncodeHintType.class);
+        encodeHints.put(EncodeHintType.GS1_FORMAT, Boolean.TRUE);
+        if (compact) {
+          encodeHints.put(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE);
+        }
+        BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, encodeHints);
+        Result result = new DataMatrixReader().decode(toBitmap(matrix), gs1DecodeHints);
+        assertEquals("]d2" + payload, result.getText());
+        assertEquals("]d2", result.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+      }
+    }
+  }
+
+  @Test
   public void testNonGS1DataMatrixWithLiteralGSNotMarkedAsGS1() throws Exception {
     String literalGsData = "\u001d0101234567890128\u001d17260101";
     Map<DecodeHintType,Object> gs1DecodeHints = Collections.singletonMap(DecodeHintType.ASSUME_GS1, Boolean.TRUE);
