@@ -268,6 +268,52 @@ public final class PDF417EncoderTestCase extends Assert {
     assertEquals("\u039f\u001A\u0385abcd", encoded);
   }
 
+  @Test
+  public void testEncodeByteRejectsUnmappableAndLoneSurrogates() throws Exception {
+    // Explicit charset with unmappable characters must fail instead of silently substituting '?'
+    for (String unmappable : new String[] { "\u20ac", "\u65e5\u672c\u8a9e", "a\uD83D\uDE00" }) {
+      try {
+        PDF417HighLevelEncoder.encodeHighLevel(unmappable, Compaction.BYTE, StandardCharsets.ISO_8859_1, false);
+        fail("Expected WriterException for unmappable input in ISO-8859-1");
+      } catch (WriterException expected) {
+        // expected
+      }
+    }
+
+    // Lone or reversed surrogates must be rejected in Compaction.BYTE even for UTF charsets
+    for (Charset charset : new Charset[] {
+        StandardCharsets.ISO_8859_1, StandardCharsets.UTF_8, StandardCharsets.UTF_16BE }) {
+      for (String bad : new String[] { "a\uD83D", "\uD83Da", "a\uDE00", "\uDE00\uD83D" }) {
+        try {
+          PDF417HighLevelEncoder.encodeHighLevel(bad, Compaction.BYTE, charset, false);
+          fail("Expected WriterException for lone surrogate in " + charset);
+        } catch (WriterException expected) {
+          // expected
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testEncodeAutoECIRejectsLoneSurrogates() throws Exception {
+    // Valid supplementary characters still encode under autoECI
+    for (Compaction compaction : new Compaction[] { Compaction.AUTO, Compaction.BYTE }) {
+      assertNotNull(PDF417HighLevelEncoder.encodeHighLevel("a\uD83D\uDE00b", compaction, null, true));
+    }
+
+    // Lone or reversed surrogates must throw WriterException instead of IllegalStateException
+    for (Compaction compaction : new Compaction[] { Compaction.AUTO, Compaction.BYTE }) {
+      for (String bad : new String[] { "a\uD83D", "\uD83Da", "a\uDE00", "\uDE00\uD83D" }) {
+        try {
+          PDF417HighLevelEncoder.encodeHighLevel(bad, compaction, null, true);
+          fail("Expected WriterException for lone surrogate with autoECI and " + compaction);
+        } catch (WriterException expected) {
+          // expected
+        }
+      }
+    }
+  }
+
   @Test(expected = WriterException.class)
   public void testEncodeEmptyString() throws Exception {
     PDF417HighLevelEncoder.encodeHighLevel("", Compaction.AUTO, null, false);

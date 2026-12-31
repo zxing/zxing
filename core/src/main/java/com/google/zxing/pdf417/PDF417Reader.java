@@ -23,6 +23,7 @@ import com.google.zxing.DecodeHintType;
 import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.Reader;
+import com.google.zxing.ReaderException;
 import com.google.zxing.Result;
 import com.google.zxing.ResultMetadataType;
 import com.google.zxing.ResultPoint;
@@ -60,11 +61,12 @@ public final class PDF417Reader implements Reader, MultipleBarcodeReader {
   @Override
   public Result decode(BinaryBitmap image, Map<DecodeHintType,?> hints) throws NotFoundException, FormatException,
       ChecksumException {
-    Result[] result = decode(image, hints, false);
-    if (result.length == 0 || result[0] == null) {
+    PDF417DetectorResult detectorResult = Detector.detect(image, hints, false);
+    List<ResultPoint[]> pointsList = detectorResult.getPoints();
+    if (pointsList.isEmpty()) {
       throw NotFoundException.getNotFoundInstance();
     }
-    return result[0];
+    return decodeCandidate(detectorResult, pointsList.get(0));
   }
 
   @Override
@@ -74,34 +76,34 @@ public final class PDF417Reader implements Reader, MultipleBarcodeReader {
 
   @Override
   public Result[] decodeMultiple(BinaryBitmap image, Map<DecodeHintType,?> hints) throws NotFoundException {
-    try {
-      return decode(image, hints, true);
-    } catch (FormatException | ChecksumException ignored) {
-      throw NotFoundException.getNotFoundInstance();
-    }
-  }
-
-  private static Result[] decode(BinaryBitmap image, Map<DecodeHintType, ?> hints, boolean multiple)
-      throws NotFoundException, FormatException, ChecksumException {
     List<Result> results = new ArrayList<>();
-    PDF417DetectorResult detectorResult = Detector.detect(image, hints, multiple);
+    PDF417DetectorResult detectorResult = Detector.detect(image, hints, true);
     for (ResultPoint[] points : detectorResult.getPoints()) {
-      DecoderResult decoderResult = PDF417ScanningDecoder.decode(detectorResult.getBits(), points[4], points[5],
-          points[6], points[7], getMinCodewordWidth(points), getMaxCodewordWidth(points));
-      Result result = new Result(decoderResult.getText(), decoderResult.getRawBytes(), points, BarcodeFormat.PDF_417);
-      result.putMetadata(ResultMetadataType.ERROR_CORRECTION_LEVEL, decoderResult.getECLevel());
-      result.putMetadata(ResultMetadataType.ERRORS_CORRECTED, decoderResult.getErrorsCorrected());
-      result.putMetadata(ResultMetadataType.ERASURES_CORRECTED, decoderResult.getErasures());
-      PDF417ResultMetadata pdf417ResultMetadata = (PDF417ResultMetadata) decoderResult.getOther();
-      if (pdf417ResultMetadata != null) {
-        result.putMetadata(ResultMetadataType.PDF417_EXTRA_METADATA, pdf417ResultMetadata);
+      try {
+        results.add(decodeCandidate(detectorResult, points));
+      } catch (ReaderException ignored) {
+        // Skip a failing candidate so remaining valid symbols in the image are still decoded
       }
-      result.putMetadata(ResultMetadataType.ORIENTATION, detectorResult.getRotation());
-      result.putMetadata(ResultMetadataType.READER_INIT, decoderResult.getReaderInit());
-      result.putMetadata(ResultMetadataType.SYMBOLOGY_IDENTIFIER, "]L" + decoderResult.getSymbologyModifier());
-      results.add(result);
     }
     return results.toArray(EMPTY_RESULT_ARRAY);
+  }
+
+  private static Result decodeCandidate(PDF417DetectorResult detectorResult, ResultPoint[] points)
+      throws NotFoundException, FormatException, ChecksumException {
+    DecoderResult decoderResult = PDF417ScanningDecoder.decode(detectorResult.getBits(), points[4], points[5],
+        points[6], points[7], getMinCodewordWidth(points), getMaxCodewordWidth(points));
+    Result result = new Result(decoderResult.getText(), decoderResult.getRawBytes(), points, BarcodeFormat.PDF_417);
+    result.putMetadata(ResultMetadataType.ERROR_CORRECTION_LEVEL, decoderResult.getECLevel());
+    result.putMetadata(ResultMetadataType.ERRORS_CORRECTED, decoderResult.getErrorsCorrected());
+    result.putMetadata(ResultMetadataType.ERASURES_CORRECTED, decoderResult.getErasures());
+    PDF417ResultMetadata pdf417ResultMetadata = (PDF417ResultMetadata) decoderResult.getOther();
+    if (pdf417ResultMetadata != null) {
+      result.putMetadata(ResultMetadataType.PDF417_EXTRA_METADATA, pdf417ResultMetadata);
+    }
+    result.putMetadata(ResultMetadataType.ORIENTATION, detectorResult.getRotation());
+    result.putMetadata(ResultMetadataType.READER_INIT, decoderResult.getReaderInit());
+    result.putMetadata(ResultMetadataType.SYMBOLOGY_IDENTIFIER, "]L" + decoderResult.getSymbologyModifier());
+    return result;
   }
 
   private static int getMaxWidth(ResultPoint p1, ResultPoint p2) {

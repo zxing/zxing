@@ -672,6 +672,11 @@ final class DecodedBitStreamParser {
         if (count == 5 && (mode == BYTE_COMPACTION_MODE_LATCH_6 ||
                            codeIndex < codewords[0] &&
                            codewords[codeIndex] < TEXT_COMPACTION_MODE_LATCH)) {
+          // 5 base-900 codewords can represent up to 900^5 - 1 > 2^48 - 1; reject values that
+          // overflow 6 bytes rather than silently truncating the high bits.
+          if (value >= (1L << 48)) {
+            throw FormatException.getFormatInstance();
+          }
           for (int i = 0; i < 6; i++) {
             result.append((byte) (value >> (8 * (5 - i))));
           }
