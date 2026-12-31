@@ -657,10 +657,17 @@ public final class PDF417 {
 
     //1. step: High-level encoding
     int errorCorrectionCodeWords = PDF417ErrorCorrection.getErrorCorrectionCodewordCount(errorCorrectionLevel);
+    int maxSourceCodeWords = PDF417Common.MAX_CODEWORDS_IN_BARCODE - 1 - errorCorrectionCodeWords;
+    // Numeric compaction is the densest PDF417 mode and encodes strictly fewer than 3 digits per codeword
+    // (log10(900) < 3), so no message longer than 3 * maxSourceCodeWords can fit.
+    if (msg.length() > 3 * maxSourceCodeWords) {
+      throw new WriterException(
+          "Encoded message contains too many code words, message too big (" + msg.length() + " bytes)");
+    }
     String highLevel = PDF417HighLevelEncoder.encodeHighLevel(msg, compaction, encoding, autoECI);
     int sourceCodeWords = highLevel.length();
 
-    if (sourceCodeWords + errorCorrectionCodeWords + 1 > PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
+    if (sourceCodeWords > maxSourceCodeWords) {
       throw new WriterException(
           "Encoded message contains too many code words, message too big (" + msg.length() + " bytes)");
     }

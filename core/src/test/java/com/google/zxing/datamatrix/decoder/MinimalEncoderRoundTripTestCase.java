@@ -204,6 +204,20 @@ public final class MinimalEncoderRoundTripTestCase extends Assert {
     assertEdifactEnd(MACRO_06 + edifact40 + MACRO_TRAILER, SymbolShapeHint.FORCE_NONE, 32, 32); // 0 left
   }
 
+  @Test
+  public void testMultipleBase256SegmentsRoundTrip() throws Exception {
+    // Exercises long (> 249 bytes) + short Base 256 segments with randomization after append + reverse
+    StringBuilder multiB256 = new StringBuilder();
+    for (int i = 0; i < 260; i++) {
+      multiB256.append((char) (0xC0 + (i % 32)));
+    }
+    multiB256.append("ABCDEFGHIJKL");
+    for (int i = 0; i < 20; i++) {
+      multiB256.append((char) (0xE0 + (i % 16)));
+    }
+    assertRoundTrip(multiB256.toString());
+  }
+
   /**
    * Checks that input encoded entirely in EDIFACT ends with a full triple at {@code dataCodewords}, followed by
    * padding and not by the unlatch character, in a symbol of {@code symbolCodewords} codewords.

@@ -458,6 +458,30 @@ public final class DataMatrixWriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testMaxInputLength() throws Exception {
+    DataMatrixWriter writer = new DataMatrixWriter();
+    // 3123 chars: Macro 05 (9 chars -> 1 codeword) + 3114 digits (1557 codewords) = 1558 codewords (144x144)
+    StringBuilder macro3123 = new StringBuilder(3123);
+    macro3123.append("[)>\u001E05\u001D");
+    for (int i = 0; i < 3114; i++) {
+      macro3123.append('0');
+    }
+    macro3123.append("\u001E\u0004");
+    BitMatrix matrix = writer.encode(macro3123.toString(), BarcodeFormat.DATA_MATRIX, 0, 0);
+    assertEquals(144, matrix.getWidth());
+    assertEquals(macro3123.toString(), new DataMatrixReader().decode(toBitmap(matrix),
+        Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE)).getText());
+
+    try {
+      writer.encode(macro3123 + "0", BarcodeFormat.DATA_MATRIX, 0, 0,
+          Collections.singletonMap(EncodeHintType.DATA_MATRIX_COMPACT, Boolean.TRUE));
+      fail("Expected IllegalArgumentException for oversized input");
+    } catch (IllegalArgumentException expected) {
+      // expected
+    }
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix) {
     int quietZone = 4;
     int scale = 4;

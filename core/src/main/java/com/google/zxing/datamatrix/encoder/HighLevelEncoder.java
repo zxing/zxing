@@ -184,6 +184,16 @@ public final class HighLevelEncoder {
                                        Dimension maxSize,
                                        boolean forceC40,
                                        boolean gs1) {
+    // Reject inputs that cannot fit in the largest available symbol before running lookahead.
+    // Each codeword encodes at most 2 digits, or 1 macro codeword replaces 9 header/trailer chars
+    // (leaving (maxCapacity - 1) * 2 + 9 = maxCapacity * 2 + 7 characters).
+    int maxCapacity = SymbolInfo.getMaxDataCapacity();
+    long maxInputLength = maxCapacity > 0 ? maxCapacity * 2L + 7L : 0L;
+    if (msg.length() > maxInputLength) {
+      throw new IllegalArgumentException(
+          "Can't find a symbol arrangement that matches the message. Data length: " + msg.length());
+    }
+
     //the codewords 0..255 are encoded as Unicode characters
     C40Encoder c40Encoder = new C40Encoder();
     Encoder[] encoders = {

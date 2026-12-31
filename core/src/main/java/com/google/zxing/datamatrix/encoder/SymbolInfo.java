@@ -81,6 +81,16 @@ public class SymbolInfo {
     symbols = override;
   }
 
+  static int getMaxDataCapacity() {
+    int max = 0;
+    for (SymbolInfo symbol : symbols) {
+      if (symbol.dataCapacity > max) {
+        max = symbol.dataCapacity;
+      }
+    }
+    return max;
+  }
+
   public SymbolInfo(boolean rectangular, int dataCapacity, int errorCodewords,
                     int matrixWidth, int matrixHeight, int dataRegions) {
     this(rectangular, dataCapacity, errorCodewords, matrixWidth, matrixHeight, dataRegions,

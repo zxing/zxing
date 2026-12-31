@@ -19,6 +19,7 @@ package com.google.zxing.datamatrix.encoder;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.google.zxing.Dimension;
@@ -71,6 +72,10 @@ public final class MinimalEncoder {
   }
   static final char[] C40_SHIFT2_CHARS = {'!', '"', '#', '$', '%', '&', '\'', '(', ')', '*',  '+', ',', '-', '.', '/',
                                           ':', ';', '<', '=', '>', '?',  '@', '[', '\\', ']', '^', '_' };
+
+  // Largest ECC 200 symbol (144x144) holds 1558 data codewords; after the 1-codeword mode latch,
+  // at most (1558 - 1) / 2 = 778 C40/Text words (2334 thirds) can fit in any symbol.
+  private static final int MAX_C40_THIRDS = ((1558 - 1) / 2) * 3;
 
 
   private MinimalEncoder() {
@@ -228,6 +233,11 @@ public final class MinimalEncoder {
             thirdsCount += 4; // shift, Upper shift, shift
           }
         }
+      }
+
+      if (thirdsCount > MAX_C40_THIRDS) {
+        characterLength[0] = 0;
+        return 0;
       }
 
       if (thirdsCount % 3 == 0 || ((thirdsCount - 2) % 3 == 0 && i + 1 == input.length())) {
@@ -996,40 +1006,41 @@ public final class MinimalEncoder {
            solution.mode == Mode.TEXT ||
            solution.mode == Mode.X12) &&
            solution.getEndMode() != Mode.ASCII) {
-        size += prepend(MinimalEncoder.Edge.getBytes(254),bytesAL);
+        size += appendReversed(MinimalEncoder.Edge.getBytes(254), bytesAL);
       }
       Edge current = solution;
       while (current != null) {
-        size += prepend(current.getDataBytes(),bytesAL);
+        size += appendReversed(current.getDataBytes(), bytesAL);
 
         if (current.previous == null || current.getPreviousStartMode() != current.getMode()) {
           if (current.getMode() == Mode.B256) {
             if (size <= 249) {
-              bytesAL.add(0, (byte) size);
+              bytesAL.add((byte) size);
               size++;
             } else {
-              bytesAL.add(0, (byte) (size % 250));
-              bytesAL.add(0, (byte) (size / 250 + 249));
+              bytesAL.add((byte) (size % 250));
+              bytesAL.add((byte) (size / 250 + 249));
               size += 2;
             }
             randomizePostfixLength.add(bytesAL.size());
             randomizeLengths.add(size);
           }
-          prepend(current.getLatchBytes(), bytesAL);
+          appendReversed(current.getLatchBytes(), bytesAL);
           size = 0;
         }
 
         current = current.previous;
       }
       if (input.hasFNC1Prefix()) {
-        size += prepend(MinimalEncoder.Edge.getBytes(232), bytesAL);
+        size += appendReversed(MinimalEncoder.Edge.getBytes(232), bytesAL);
       } else if (input.getMacroId() == 5) {
-        size += prepend(MinimalEncoder.Edge.getBytes(236), bytesAL);
+        size += appendReversed(MinimalEncoder.Edge.getBytes(236), bytesAL);
       } else if (input.getMacroId() == 6) {
-        size += prepend(MinimalEncoder.Edge.getBytes(237), bytesAL);
+        size += appendReversed(MinimalEncoder.Edge.getBytes(237), bytesAL);
       }
+      Collections.reverse(bytesAL);
       for (int i = 0; i < randomizePostfixLength.size(); i++) {
-        applyRandomPattern(bytesAL,bytesAL.size() - randomizePostfixLength.get(i), randomizeLengths.get(i));
+        applyRandomPattern(bytesAL, bytesAL.size() - randomizePostfixLength.get(i), randomizeLengths.get(i));
       }
       if (solution != null && needsEDFUnlatch(solution, bytesAL.size())) {
         bytesAL.add((byte) (0x1f << 2)); // unlatch character followed by two zero bits
@@ -1049,9 +1060,9 @@ public final class MinimalEncoder {
       }
     }
 
-    static int prepend(byte[] bytes, List<Byte> into) {
+    static int appendReversed(byte[] bytes, List<Byte> into) {
       for (int i = bytes.length - 1; i >= 0; i--) {
-        into.add(0, bytes[i]);
+        into.add(bytes[i]);
       }
       return bytes.length;
     }
