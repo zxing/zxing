@@ -47,7 +47,7 @@ public class FinderPatternFinder {
   // Cap confirmed candidates entering the O(N^3) triangle search
   private static final int MAX_CONFIRMED_CANDIDATES = 100;
   private static final EstimatedModuleComparator moduleComparator = new EstimatedModuleComparator();
-  private static final CountComparator countComparator = new CountComparator();
+  protected static final Comparator<FinderPattern> COUNT_COMPARATOR = new CountComparator();
   protected static final int MIN_SKIP = 3; // 1 pixel/module times 3 modules/center
   protected static final int MAX_MODULES = 97; // support up to version 20 for mobile clients
 
@@ -670,7 +670,7 @@ public class FinderPatternFinder {
     }
 
     if (possibleCenters.size() > MAX_CONFIRMED_CANDIDATES) {
-      Collections.sort(possibleCenters, countComparator);
+      Collections.sort(possibleCenters, COUNT_COMPARATOR);
       possibleCenters.subList(MAX_CONFIRMED_CANDIDATES, possibleCenters.size()).clear();
     }
 

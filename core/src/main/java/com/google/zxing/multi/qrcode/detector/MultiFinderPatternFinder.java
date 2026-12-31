@@ -80,7 +80,6 @@ public final class MultiFinderPatternFinder extends FinderPatternFinder {
   private static final int MAX_RESULTS = 256;
 
   private static final ModuleSizeComparator MODULE_SIZE_COMPARATOR = new ModuleSizeComparator();
-  private static final CountComparator COUNT_COMPARATOR = new CountComparator();
 
   /**
    * A comparator that orders FinderPatterns by their estimated module size.
@@ -90,20 +89,6 @@ public final class MultiFinderPatternFinder extends FinderPatternFinder {
     public int compare(FinderPattern center1, FinderPattern center2) {
       float value = center2.getEstimatedModuleSize() - center1.getEstimatedModuleSize();
       return value < 0.0 ? -1 : value > 0.0 ? 1 : 0;
-    }
-  }
-
-  /**
-   * A comparator that orders FinderPatterns by count descending, breaking ties by module size descending.
-   */
-  private static final class CountComparator implements Comparator<FinderPattern>, Serializable {
-    @Override
-    public int compare(FinderPattern center1, FinderPattern center2) {
-      int countCompare = Integer.compare(center2.getCount(), center1.getCount());
-      if (countCompare != 0) {
-        return countCompare;
-      }
-      return Float.compare(center2.getEstimatedModuleSize(), center1.getEstimatedModuleSize());
     }
   }
 
