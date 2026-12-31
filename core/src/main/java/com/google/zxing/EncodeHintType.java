@@ -153,7 +153,8 @@ public enum EncodeHintType {
    * Specifies whether the data should be encoded to the GS1 standard (type {@link Boolean}, or "true" or "false"
    * {@link String } value). For Data Matrix (both standard and compact modes), ASCII 29 (GS) characters in the
    * input represent FNC1 field separators, and a leading FNC1 codeword is prepended (without duplicating an
-   * existing leading GS).
+   * existing leading GS). For QR Code (both standard and compact modes), an unescaped {@code '%'} character
+   * represents a GS1 field separator (ASCII 29 / GS) and {@code "%%"} represents a literal {@code '%'}.
    */
   GS1_FORMAT,
 

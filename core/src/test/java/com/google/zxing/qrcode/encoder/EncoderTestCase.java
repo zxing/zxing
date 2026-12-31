@@ -20,6 +20,8 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitArray;
 import com.google.zxing.common.StringUtils;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.Decoder;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.qrcode.decoder.Mode;
 import com.google.zxing.qrcode.decoder.Version;
@@ -1026,6 +1028,48 @@ public final class EncoderTestCase extends Assert {
     assertEquals(2, stateSplit.getVersion().getVersionNumber());
     assertEquals("ECI(Shift_JIS),FNC1_FIRST_POSITION(),BYTE(.a.)," +
         "ECI(ISO-8859-1),BYTE(.....),ECI(ISO-8859-2),BYTE(.)", stateSplit.toString());
+  }
+
+  @Test
+  public void testGS1SeparatorConsistencyAcrossModes() throws Exception {
+    String[][] gs1Cases = {
+        {"100001%11171218", "100001\u001D11171218"},
+        {"0101234567890128%10abc%21XYZ", "0101234567890128\u001D10abc\u001D21XYZ"},
+        {"0101234567890128%1050%%OFF", "0101234567890128\u001D1050%OFF"},
+        {"0101234567890128%1050%%off", "0101234567890128\u001D1050%off"},
+        {"0101234567890128\u001D1050%%OFF", "0101234567890128\u001D1050%OFF"},
+        {"A%%x", "A%x"},
+        {"ABCDEFG%%a", "ABCDEFG%a"},
+        {"A%%%x", "A%\u001Dx"},
+        {"A%%%%x", "A%%x"},
+        {"\u0150%%\u015C%a", "\u0150%\u015C\u001Da"},
+    };
+
+    Decoder decoder = new Decoder();
+    for (boolean compact : new boolean[] {false, true}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      hints.put(EncodeHintType.GS1_FORMAT, Boolean.TRUE);
+      if (compact) {
+        hints.put(EncodeHintType.QR_COMPACT, Boolean.TRUE);
+      }
+      for (String[] testCase : gs1Cases) {
+        QRCode code = Encoder.encode(testCase[0], ErrorCorrectionLevel.L, hints);
+        String decoded = decoder.decode(QRCodeWriter.renderResult(code, 0, 0, 0)).getText();
+        assertEquals("compact=" + compact + " input=" + testCase[0], testCase[1], decoded);
+      }
+    }
+
+    // Without GS1_FORMAT, '%' and "%%" remain literal in both standard and compact modes
+    String literal = "0101234567890128%10abc%%21XYZ";
+    for (boolean compact : new boolean[] {false, true}) {
+      Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+      if (compact) {
+        hints.put(EncodeHintType.QR_COMPACT, Boolean.TRUE);
+      }
+      QRCode code = Encoder.encode(literal, ErrorCorrectionLevel.L, hints);
+      String decoded = decoder.decode(QRCodeWriter.renderResult(code, 0, 0, 0)).getText();
+      assertEquals(literal, decoded);
+    }
   }
 
   static void verifyMinimalEncoding(String input, String expectedResult, Charset priorityCharset, boolean isGS1) 
