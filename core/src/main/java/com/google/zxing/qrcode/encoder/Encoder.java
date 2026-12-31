@@ -152,7 +152,8 @@ public final class Encoder {
       // Collect data within the main segment, separately, to count its size if needed. Don't add it to
       // main payload yet.
       BitArray dataBits = new BitArray();
-      appendBytes(content, mode, dataBits, encoding);
+      String dataContent = hasGS1FormatHint && mode == Mode.BYTE ? translateGS1ByteMode(content) : content;
+      appendBytes(dataContent, mode, dataBits, encoding);
 
       if (hints != null && hints.containsKey(EncodeHintType.QR_VERSION)) {
         int versionNumber = Integer.parseInt(hints.get(EncodeHintType.QR_VERSION).toString());
@@ -620,6 +621,35 @@ public final class Encoder {
         i++;
       }
     }
+  }
+
+  /**
+   * Translates ZXing's GS1 QR Code {@code %}/{@code %%} convention for 8-bit byte mode:
+   * {@code "%%"} becomes literal {@code '%'} and an unescaped {@code '%'} becomes ASCII GS ({@code 0x1D}).
+   * This matches ISO/IEC 18004 FNC1 decoding of alphanumeric mode so both modes share identical semantics.
+   */
+  static String translateGS1ByteMode(String content) {
+    int firstPercent = content.indexOf('%');
+    if (firstPercent < 0) {
+      return content;
+    }
+    int length = content.length();
+    StringBuilder translated = new StringBuilder(length);
+    translated.append(content, 0, firstPercent);
+    for (int i = firstPercent; i < length; i++) {
+      char c = content.charAt(i);
+      if (c == '%') {
+        if (i + 1 < length && content.charAt(i + 1) == '%') {
+          translated.append('%');
+          i++;
+        } else {
+          translated.append('\u001D');
+        }
+      } else {
+        translated.append(c);
+      }
+    }
+    return translated.toString();
   }
 
   static void append8BitBytes(String content, BitArray bits, Charset encoding) {

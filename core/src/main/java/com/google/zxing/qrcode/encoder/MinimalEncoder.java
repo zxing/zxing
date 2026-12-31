@@ -97,6 +97,16 @@ final class MinimalEncoder {
     this.ecLevel = ecLevel;
   }
 
+  private boolean isEscapedPercent(int position) {
+    return isGS1 && position + 1 < stringToEncode.length() &&
+        stringToEncode.charAt(position) == '%' && stringToEncode.charAt(position + 1) == '%';
+  }
+
+  private String getSegmentContent(Mode mode, int fromPosition, int characterLength) {
+    String content = stringToEncode.substring(fromPosition, fromPosition + characterLength);
+    return isGS1 && mode == Mode.BYTE ? Encoder.translateGS1ByteMode(content) : content;
+  }
+
   /**
    * Encodes the string minimally
    *
@@ -219,8 +229,32 @@ final class MinimalEncoder {
     }
   }
 
+  private void addByteEdges(Version version, Edge[][][][] edges, int from, int characterLength, char byteChar,
+                            Edge previous) {
+    int start = 0;
+    int end = encoders.length();
+    int priorityEncoderIndex = encoders.getPriorityEncoderIndex();
+    if (priorityEncoderIndex >= 0 && encoders.canEncode(byteChar, priorityEncoderIndex)) {
+      start = priorityEncoderIndex;
+      end = priorityEncoderIndex + 1;
+    }
+    for (int i = start; i < end; i++) {
+      if (encoders.canEncode(byteChar, i)) {
+        addEdge(edges, from, new Edge(Mode.BYTE, from, i, characterLength, previous, version));
+      }
+    }
+  }
+
   void addEdges(Version version, Edge[][][][] edges, int from, Edge previous) {
     int inputLength = stringToEncode.length();
+
+    if (isEscapedPercent(from)) {
+      // Treat escaped "%%" atomically so it is never split across modes or ECIs.
+      addByteEdges(version, edges, from, 2, '%', previous);
+      addEdge(edges, from, new Edge(Mode.ALPHANUMERIC, from, 0, 2, previous, version));
+      return;
+    }
+
     if (from + 1 < inputLength &&
         Character.isHighSurrogate(stringToEncode.charAt(from)) &&
         Character.isLowSurrogate(stringToEncode.charAt(from + 1))) {
@@ -240,30 +274,20 @@ final class MinimalEncoder {
       return;
     }
 
-    int start = 0;
-    int end = encoders.length();
-    int priorityEncoderIndex = encoders.getPriorityEncoderIndex();
-    if (priorityEncoderIndex >= 0 && encoders.canEncode(stringToEncode.charAt(from),priorityEncoderIndex)) {
-      start = priorityEncoderIndex;
-      end = priorityEncoderIndex + 1;
-    }
+    char c = stringToEncode.charAt(from);
+    addByteEdges(version, edges, from, 1, isGS1 && c == '%' ? '\u001D' : c, previous);
 
-    for (int i = start; i < end; i++) {
-      if (encoders.canEncode(stringToEncode.charAt(from), i)) {
-        addEdge(edges, from, new Edge(Mode.BYTE, from, i, 1, previous, version));
-      }
-    }
-
-    if (canEncode(Mode.KANJI, stringToEncode.charAt(from))) {
+    if (canEncode(Mode.KANJI, c)) {
       addEdge(edges, from, new Edge(Mode.KANJI, from, 0, 1, previous, version));
     }
 
-    if (canEncode(Mode.ALPHANUMERIC, stringToEncode.charAt(from))) {
-      addEdge(edges, from, new Edge(Mode.ALPHANUMERIC, from, 0, from + 1 >= inputLength ||
-          !canEncode(Mode.ALPHANUMERIC, stringToEncode.charAt(from + 1)) ? 1 : 2, previous, version));
+    if (canEncode(Mode.ALPHANUMERIC, c)) {
+      int len = from + 1 >= inputLength || !canEncode(Mode.ALPHANUMERIC, stringToEncode.charAt(from + 1)) ||
+          isEscapedPercent(from + 1) ? 1 : 2;
+      addEdge(edges, from, new Edge(Mode.ALPHANUMERIC, from, 0, len, previous, version));
     }
 
-    if (canEncode(Mode.NUMERIC, stringToEncode.charAt(from))) {
+    if (canEncode(Mode.NUMERIC, c)) {
       addEdge(edges, from, new Edge(Mode.NUMERIC, from, 0, from + 1 >= inputLength ||
           !canEncode(Mode.NUMERIC, stringToEncode.charAt(from + 1)) ? 1 : from + 2 >= inputLength ||
           !canEncode(Mode.NUMERIC, stringToEncode.charAt(from + 2)) ? 2 : 3, previous, version));
@@ -467,7 +491,7 @@ final class MinimalEncoder {
           size += characterLength == 1 ? 4 : characterLength == 2 ? 7 : 10;
           break;
         case BYTE:
-          size += 8 * encoders.encode(stringToEncode.substring(fromPosition, fromPosition + characterLength),
+          size += 8 * encoders.encode(getSegmentContent(Mode.BYTE, fromPosition, characterLength),
               charsetEncoderIndex).length;
           if (needECI) {
             size += 4 + 8; // the ECI assignment numbers for ISO-8859-x, UTF-8 and UTF-16 are all 8 bit long
@@ -657,7 +681,7 @@ final class MinimalEncoder {
        */
       private int getCharacterCountIndicator() {
         return mode == Mode.BYTE ?
-            encoders.encode(stringToEncode.substring(fromPosition, fromPosition + characterLength),
+            encoders.encode(getSegmentContent(Mode.BYTE, fromPosition, characterLength),
             charsetEncoderIndex).length : characterLength;
       }
 
@@ -675,7 +699,7 @@ final class MinimalEncoder {
           bits.appendBits(encoders.getECIValue(charsetEncoderIndex), 8);
         } else if (characterLength > 0) {
           // append data
-          Encoder.appendBytes(stringToEncode.substring(fromPosition, fromPosition + characterLength), mode, bits,
+          Encoder.appendBytes(getSegmentContent(mode, fromPosition, characterLength), mode, bits,
               encoders.getCharset(charsetEncoderIndex));
         }
       }
@@ -686,7 +710,7 @@ final class MinimalEncoder {
         if (mode == Mode.ECI) {
           result.append(encoders.getCharset(charsetEncoderIndex).displayName());
         } else {
-          result.append(makePrintable(stringToEncode.substring(fromPosition, fromPosition + characterLength)));
+          result.append(makePrintable(getSegmentContent(mode, fromPosition, characterLength)));
         }
         result.append(')');
         return result.toString();
