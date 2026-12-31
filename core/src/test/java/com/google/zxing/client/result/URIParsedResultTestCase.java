@@ -75,6 +75,12 @@ public final class URIParsedResultTestCase extends Assert {
     doTest("https://example.com/events?time=12:00&email=alice@example.com",
            "https://example.com/events?time=12:00&email=alice@example.com",
            null);
+    doTest("example.com/invite?email=alice@example.com",
+           "http://example.com/invite?email=alice@example.com",
+           null);
+    doTest("example.com?email=alice@example.com",
+           "http://example.com?email=alice@example.com",
+           null);
     doTest("s3://amazon.com:8123", "s3://amazon.com:8123", null);
     doTest("HTTP://R.BEETAGG.COM/?12345", "HTTP://R.BEETAGG.COM/?12345", null);
   }
