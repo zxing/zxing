@@ -260,6 +260,26 @@ public final class HighLevelEncodeTestCase extends Assert {
     assertEndsWith("146 40 190 87", visualized);
   }
 
+  @Test
+  public void testBase256MaxLengthBoundary() {
+    StringBuilder binary1556 = new StringBuilder(1562);
+    for (int i = 0; i < 1556; i++) {
+      binary1556.append('\u00E9');
+    }
+    // 1556 bytes alone fits in the 144x144 symbol (1558 codewords) using 1-byte length 0 (remainder of symbol)
+    assertEquals(1558, HighLevelEncoder.encodeHighLevel(binary1556.toString()).length());
+
+    // With trailing digits, Base 256 switches back to ASCII at dataCount == 1556 with hasMoreCharacters() == true,
+    // requiring a 2-byte length field (1559 codewords > 1558) and throwing IllegalArgumentException.
+    binary1556.append("000000");
+    try {
+      HighLevelEncoder.encodeHighLevel(binary1556.toString());
+      fail("Expected IllegalArgumentException for message exceeding max Base 256 capacity");
+    } catch (IllegalArgumentException expected) {
+      // expected
+    }
+  }
+
   private static String createBinaryMessage(int len) {
     StringBuilder sb = new StringBuilder();
     sb.append("\u00ABäöüéàá-");

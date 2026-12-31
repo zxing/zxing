@@ -114,6 +114,7 @@ final class DecodedBitStreamParser {
         throw FormatException.getFormatInstance();
       }
     }
+    int dataStart = bits.getByteOffset();
     Set<Integer> fnc1Positions = new HashSet<>();
     int symbologyModifier;
     boolean isECIencoded = false;
@@ -146,13 +147,14 @@ final class DecodedBitStreamParser {
         }
         mode = Mode.ASCII_ENCODE;
       }
-    } while (mode != Mode.PAD_ENCODE && (bits.available() > 0 || mode == Mode.ECI_ENCODE));
+    } while (mode != Mode.PAD_ENCODE &&
+             (bits.available() > 0 || mode == Mode.ECI_ENCODE || mode == Mode.BASE256_ENCODE));
     if (resultTrailer.length() > 0) {
       result.appendCharacters(resultTrailer);
     }
     boolean hasLeadingFNC1 = fnc1Positions.contains(0);
     boolean hasGS1FNC1 = hasLeadingFNC1;
-    boolean hasIndustryFNC1 = fnc1Positions.contains(1);
+    boolean hasIndustryFNC1 = isIndustryFNC1(bytes, dataStart);
     if (isECIencoded) {
       // Examples for this numbers can be found in this documentation of a hardware barcode scanner:
       // https://honeywellaidc.force.com/supportppr/s/article/List-of-barcode-symbology-AIM-Identifiers
@@ -187,6 +189,21 @@ final class DecodedBitStreamParser {
     return res;
   }
 
+  /**
+   * ISO/IEC 16022 5.2.4.1: Industry FNC1 (]d3/]d6) requires FNC1 (232) in the second data
+   * codeword position (sixth with Structured Append), preceded by an ASCII letter (A-Z / a-z)
+   * or a 2-digit numeric codeword (00-99, codewords 130..229).
+   */
+  private static boolean isIndustryFNC1(byte[] bytes, int offset) {
+    if (bytes.length < offset + 2 || (bytes[offset + 1] & 0xFF) != 232) {
+      return false;
+    }
+    int first = bytes[offset] & 0xFF;
+    return (first >= 'A' + 1 && first <= 'Z' + 1)
+        || (first >= 'a' + 1 && first <= 'z' + 1)
+        || (first >= 130 && first <= 229);
+  }
+
   private static void appendFNC1(ECIStringBuilder result) {
     result.appendCharacters(new StringBuilder(1).append((char) 29));
   }
@@ -198,16 +215,11 @@ final class DecodedBitStreamParser {
                                          ECIStringBuilder result,
                                          StringBuilder resultTrailer,
                                          Set<Integer> fnc1positions) throws FormatException {
-    boolean upperShift = false;
     do {
       int oneByte = bits.readBits(8);
       if (oneByte == 0) {
         throw FormatException.getFormatInstance();
       } else if (oneByte <= 128) {  // ASCII data (ASCII value + 1)
-        if (upperShift) {
-          oneByte += 128;
-          //upperShift = false;
-        }
         result.append((char) (oneByte - 1));
         return Mode.ASCII_ENCODE;
       } else if (oneByte == 129) {  // Pad
@@ -235,8 +247,15 @@ final class DecodedBitStreamParser {
             // Effective only as first codeword (handled above)
             break;
           case 235: // Upper Shift (shift to Extended ASCII)
-            upperShift = true;
-            break;
+            if (bits.available() < 8) {
+              throw FormatException.getFormatInstance();
+            }
+            int shiftedByte = bits.readBits(8);
+            if (shiftedByte == 0 || shiftedByte > 128) {
+              throw FormatException.getFormatInstance();
+            }
+            result.append((char) (shiftedByte + 127));
+            return Mode.ASCII_ENCODE;
           case 236: // 05 Macro
             result.append("[)>\u001E05\u001D");
             resultTrailer.insert(0, "\u001E\u0004");
@@ -566,6 +585,9 @@ final class DecodedBitStreamParser {
                                            Collection<byte[]> byteSegments)
       throws FormatException {
     // Figure out how long the Base 256 Segment is.
+    if (bits.available() < 8) {
+      throw FormatException.getFormatInstance();
+    }
     int codewordPosition = 1 + bits.getByteOffset(); // position is 1-indexed
     int d1 = unrandomize255State(bits.readBits(8), codewordPosition++);
     int count;

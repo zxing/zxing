@@ -323,6 +323,71 @@ public final class DecodedBitStreamParserTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testIndustryFNC1() throws Exception {
+    // Letter prefix (A-Z, a-z) followed by FNC1 in codeword position 2 -> ]d3
+    DecoderResult upperLetter = DecodedBitStreamParser.decode(
+        new byte[] {(byte) ('A' + 1), (byte) 232, (byte) ('B' + 1)});
+    assertEquals("A\u001dB", upperLetter.getText());
+    assertEquals(3, upperLetter.getSymbologyModifier());
+
+    DecoderResult lowerLetter = DecodedBitStreamParser.decode(
+        new byte[] {(byte) ('z' + 1), (byte) 232, (byte) ('B' + 1)});
+    assertEquals("z\u001dB", lowerLetter.getText());
+    assertEquals(3, lowerLetter.getSymbologyModifier());
+
+    // 2-digit numeric prefix (codewords 130..229) followed by FNC1 in codeword position 2 -> ]d3 / ]d6
+    DecoderResult twoDigit = DecodedBitStreamParser.decode(
+        new byte[] {(byte) 130, (byte) 232, (byte) ('B' + 1)});
+    assertEquals("00\u001dB", twoDigit.getText());
+    assertEquals(3, twoDigit.getSymbologyModifier());
+
+    DecoderResult twoDigitWithEci = DecodedBitStreamParser.decode(
+        new byte[] {(byte) 229, (byte) 232, (byte) 241, (byte) 27, (byte) ('B' + 1)});
+    assertEquals("99\u001dB", twoDigitWithEci.getText());
+    assertEquals(6, twoDigitWithEci.getSymbologyModifier());
+
+    // Structured Append + 2-digit prefix + FNC1 in codeword position 6 -> ]d3
+    DecoderResult saTwoDigit = DecodedBitStreamParser.decode(
+        new byte[] {(byte) 233, 1, 10, 20, (byte) 130, (byte) 232, (byte) ('B' + 1)});
+    assertEquals("00\u001dB", saTwoDigit.getText());
+    assertEquals(3, saTwoDigit.getSymbologyModifier());
+
+    // Non-letter single-character prefix (e.g. '!' = 34, '0' = 49) followed by FNC1 is NOT Industry FNC1
+    DecoderResult punctuationPrefix = DecodedBitStreamParser.decode(
+        new byte[] {(byte) ('!' + 1), (byte) 232, (byte) ('B' + 1)});
+    assertEquals("!\u001dB", punctuationPrefix.getText());
+    assertEquals(1, punctuationPrefix.getSymbologyModifier());
+
+    DecoderResult singleDigitPrefix = DecodedBitStreamParser.decode(
+        new byte[] {(byte) ('0' + 1), (byte) 232, (byte) ('B' + 1)});
+    assertEquals("0\u001dB", singleDigitPrefix.getText());
+    assertEquals(1, singleDigitPrefix.getSymbologyModifier());
+  }
+
+  @Test
+  public void testInvalidUpperShiftAndTrailingBase256Rejected() {
+    byte[][] invalidCases = {
+        // Upper Shift (235) at EOF
+        {(byte) 235},
+        // Upper Shift followed by non-ASCII codewords (2-digit numeric, FNC1, PAD)
+        {(byte) 235, (byte) 130, (byte) ('A' + 1)},
+        {(byte) 235, (byte) 232, (byte) ('A' + 1)},
+        {(byte) 235, (byte) 129},
+        // Trailing Base 256 latch (231) with no length byte
+        {(byte) 231},
+        {(byte) ('A' + 1), (byte) 231}
+    };
+    for (byte[] bytes : invalidCases) {
+      try {
+        DecodedBitStreamParser.decode(bytes);
+        fail("Expected FormatException for malformed Upper Shift or trailing Base 256 latch");
+      } catch (FormatException expected) {
+        // expected
+      }
+    }
+  }
+
   private static byte randomize255State(int value, int codewordPosition) {
     int pseudoRandomNumber = ((149 * codewordPosition) % 255) + 1;
     int tempVariable = value + pseudoRandomNumber;
