@@ -28,11 +28,6 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Collections;
-import java.util.Enumeration;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.Timer;
 import java.util.concurrent.TimeUnit;
 
@@ -40,10 +35,9 @@ import java.util.concurrent.TimeUnit;
  * A simplistic {@link Filter} that rejects requests from hosts that are sending too many
  * requests in too short a time.
  *
- * <p>By default, only {@link HttpServletRequest#getRemoteAddr()} is tracked, which works directly
- * or behind a servlet container proxy mechanism such as Tomcat's {@code RemoteIpValve}. To honor
- * {@code X-Forwarded-For} directly in this filter, configure a comma-separated list of proxy IP
- * addresses in the {@code trustedProxies} filter (or servlet context) init parameter.</p>
+ * <p>Tracks only {@link HttpServletRequest#getRemoteAddr()} and ignores {@code X-Forwarded-For};
+ * behind a reverse proxy, configure the servlet container (e.g. Tomcat's {@code RemoteIpValve})
+ * to rewrite {@code remoteAddr}.</p>
  *
  * @author Sean Owen
  */
@@ -51,7 +45,6 @@ public abstract class DoSFilter implements Filter {
 
   private Timer timer;
   private DoSTracker sourceAddrTracker;
-  private Set<String> trustedProxies = Collections.emptySet();
 
   @Override
   public void init(FilterConfig filterConfig) {
@@ -76,12 +69,6 @@ public abstract class DoSFilter implements Filter {
       Preconditions.checkArgument(maxLoad > 0.0);
     }
 
-    String trustedProxiesValue = filterConfig.getInitParameter("trustedProxies");
-    if (trustedProxiesValue == null && filterConfig.getServletContext() != null) {
-      trustedProxiesValue = filterConfig.getServletContext().getInitParameter("trustedProxies");
-    }
-    trustedProxies = parseTrustedProxies(trustedProxiesValue);
-
     String name = getClass().getSimpleName();
     timer = new Timer(name);
     sourceAddrTracker = new DoSTracker(timer, name, maxAccessPerTime, accessTimeMS, maxEntries, maxLoad);
@@ -102,82 +89,7 @@ public abstract class DoSFilter implements Filter {
   }
 
   private boolean isBanned(HttpServletRequest request) {
-    return sourceAddrTracker.isBanned(resolveClientAddress(request));
-  }
-
-  private String resolveClientAddress(HttpServletRequest request) {
-    String remoteAddr = request.getRemoteAddr();
-    if (remoteAddr == null) {
-      return null;
-    }
-    String trimmedRemoteAddr = remoteAddr.trim();
-    if (trimmedRemoteAddr.isEmpty()) {
-      return null;
-    }
-    String canonicalRemoteAddr = canonicalizeAddress(trimmedRemoteAddr);
-    if (canonicalRemoteAddr == null) {
-      // Non-IP remoteAddr from container: track directly and never trust X-Forwarded-For.
-      return trimmedRemoteAddr;
-    }
-    if (!trustedProxies.contains(canonicalRemoteAddr)) {
-      return canonicalRemoteAddr;
-    }
-    return resolveForwardedClientAddress(request, canonicalRemoteAddr);
-  }
-
-  private String resolveForwardedClientAddress(HttpServletRequest request, String fallbackAddr) {
-    Enumeration<String> headerValues = request.getHeaders("X-Forwarded-For");
-    if (headerValues == null) {
-      return fallbackAddr;
-    }
-    List<String> values = Collections.list(headerValues);
-    if (values.isEmpty()) {
-      return fallbackAddr;
-    }
-    String resolved = fallbackAddr;
-    // Walk X-Forwarded-For right-to-left across headers and comma-separated entries,
-    // skipping trusted proxies and returning the first untrusted IP. Stop on any invalid
-    // entry so spoofed values further left are never trusted.
-    for (int i = values.size() - 1; i >= 0; i--) {
-      String header = values.get(i);
-      if (header == null) {
-        return resolved;
-      }
-      int end = header.length();
-      while (true) {
-        int comma = header.lastIndexOf(',', end - 1);
-        String entry = header.substring(comma + 1, end);
-        String canonical = canonicalizeAddress(entry);
-        if (canonical == null) {
-          return resolved;
-        }
-        if (!trustedProxies.contains(canonical)) {
-          return canonical;
-        }
-        resolved = canonical;
-        if (comma < 0) {
-          break;
-        }
-        end = comma;
-      }
-    }
-    return resolved;
-  }
-
-  private static Set<String> parseTrustedProxies(String value) {
-    if (value == null || value.trim().isEmpty()) {
-      return Collections.emptySet();
-    }
-    Set<String> proxies = new HashSet<>();
-    for (String entry : value.split(",")) {
-      String trimmed = entry.trim();
-      if (!trimmed.isEmpty()) {
-        String canonical = canonicalizeAddress(trimmed);
-        Preconditions.checkArgument(canonical != null, "Invalid trusted proxy address: %s", trimmed);
-        proxies.add(canonical);
-      }
-    }
-    return Collections.unmodifiableSet(proxies);
+    return sourceAddrTracker.isBanned(canonicalizeAddress(request.getRemoteAddr()));
   }
 
   private static String canonicalizeAddress(String address) {
@@ -185,11 +97,14 @@ public abstract class DoSFilter implements Filter {
       return null;
     }
     String trimmed = address.trim();
-    // Reject IPv6 zone/scope IDs so InetAddresses.forString cannot throw or query local interfaces.
-    if (trimmed.indexOf('%') >= 0 || !InetAddresses.isInetAddress(trimmed)) {
+    if (trimmed.isEmpty()) {
       return null;
     }
-    return InetAddresses.toAddrString(InetAddresses.forString(trimmed));
+    // Reject IPv6 zone/scope IDs so InetAddresses.forString cannot throw or query local interfaces.
+    if (trimmed.indexOf('%') < 0 && InetAddresses.isInetAddress(trimmed)) {
+      return InetAddresses.toAddrString(InetAddresses.forString(trimmed));
+    }
+    return trimmed;
   }
 
   @Override
