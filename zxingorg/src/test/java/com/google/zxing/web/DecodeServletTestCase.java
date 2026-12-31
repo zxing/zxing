@@ -36,6 +36,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
@@ -82,7 +84,7 @@ public final class DecodeServletTestCase extends Assert {
   public void testLoadBlockedURLSubstringsSkipsBlankLines() throws Exception {
     Path temp = Files.createTempFile("blocklist", ".txt");
     try {
-      Files.write(temp, Arrays.asList("bad.example", "", "   ", "evil.example"), StandardCharsets.UTF_8);
+      Files.write(temp, Arrays.asList("BAD.Example", "", "   ", "evil.example"), StandardCharsets.UTF_8);
       assertEquals(Arrays.asList("bad.example", "evil.example"),
           DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
       Files.write(temp, Collections.singletonList("   "), StandardCharsets.UTF_8);
@@ -90,6 +92,73 @@ public final class DecodeServletTestCase extends Assert {
           DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
     } finally {
       Files.deleteIfExists(temp);
+    }
+  }
+
+  @Test
+  public void testBlockedURLCaseInsensitive() {
+    assertTrue(DecodeServlet.isBlockedURL("http://EVIL.EXAMPLE/img.png",
+        Collections.singletonList("evil.example")));
+    assertFalse(DecodeServlet.isBlockedURL("http://good.example/img.png",
+        Collections.singletonList("evil.example")));
+  }
+
+  @Test
+  public void testTimeout() throws Exception {
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    config.addInitParameter("timeoutSec", "1");
+    DecodeServlet servlet = new DecodeServlet();
+    servlet.init(config);
+    try {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      servlet.executeWithTimeout(() -> {
+        Thread.sleep(2000);
+        return DecodeServlet.DecodeOutcome.error("notfound");
+      }, new MockHttpServletRequest(), response);
+      assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+      assertEquals(MediaType.PLAIN_TEXT_UTF_8.toString(), response.getContentType());
+    } finally {
+      servlet.destroy();
+    }
+  }
+
+  @Test
+  public void testRejectsWhenPoolFull() throws Exception {
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    config.addInitParameter("maxConcurrent", "1");
+    DecodeServlet servlet = new DecodeServlet();
+    servlet.init(config);
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread first = new Thread(() -> {
+      try {
+        servlet.executeWithTimeout(() -> {
+          started.countDown();
+          release.await(5, TimeUnit.SECONDS);
+          return DecodeServlet.DecodeOutcome.error("notfound");
+        }, new MockHttpServletRequest(), new MockHttpServletResponse());
+      } catch (Exception ignored) {
+        // ignored
+      }
+    });
+    first.start();
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS));
+      MockHttpServletRequest secondRequest = new MockHttpServletRequest();
+      secondRequest.setParameter("u", IMAGE_DATA_URI);
+      MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+      servlet.doGet(secondRequest, secondResponse);
+      assertEquals(HttpServletResponse.SC_SERVICE_UNAVAILABLE, secondResponse.getStatus());
+    } finally {
+      release.countDown();
+      first.join(5000);
+      servlet.destroy();
     }
   }
 
@@ -160,9 +229,8 @@ public final class DecodeServletTestCase extends Assert {
         1, 0, 0, 0, 0,    // 1-bit grayscale
         0, 0, 0, 0        // dummy CRC
     };
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    DecodeServlet.processStream(new ByteArrayInputStream(pngHeader), new MockHttpServletRequest(), response);
-    assertEquals(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, response.getStatus());
+    DecodeServlet.DecodeOutcome outcome = DecodeServlet.processStream(new ByteArrayInputStream(pngHeader));
+    assertEquals(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, outcome.getErrorStatus());
   }
 
   @Test

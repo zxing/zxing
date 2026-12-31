@@ -23,7 +23,6 @@ import com.google.zxing.DecodeHintType;
 import com.google.zxing.FormatException;
 import com.google.zxing.LuminanceSource;
 import com.google.zxing.MultiFormatReader;
-import com.google.zxing.NotFoundException;
 import com.google.zxing.Reader;
 import com.google.zxing.ReaderException;
 import com.google.zxing.Result;
@@ -65,7 +64,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Timer;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -99,7 +106,8 @@ import jakarta.servlet.http.Part;
 @WebServlet(value = "/w/decode", loadOnStartup = 1, initParams = {
   @WebInitParam(name = "maxAccessPerTime", value = "120"),
   @WebInitParam(name = "accessTimeSec", value = "120"),
-  @WebInitParam(name = "maxEntries", value = "100000")
+  @WebInitParam(name = "maxEntries", value = "100000"),
+  @WebInitParam(name = "timeoutSec", value = "10")
 })
 public final class DecodeServlet extends HttpServlet {
 
@@ -113,6 +121,9 @@ public final class DecodeServlet extends HttpServlet {
   private static final int MAX_PIXELS = 1 << 25;
   private static final int MAX_REDIRECTS = 5;
   private static final String BASE64_TOKEN = "base64,";
+  private static final int DEFAULT_MAX_CONCURRENT =
+      Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
+  private static final int DEFAULT_TIMEOUT_SEC = 10;
   private static final Map<DecodeHintType,Object> HINTS;
   private static final Map<DecodeHintType,Object> HINTS_PURE;
 
@@ -128,6 +139,8 @@ public final class DecodeServlet extends HttpServlet {
   private Collection<String> blockedURLSubstrings;
   private Timer timer;
   private DoSTracker destHostTracker;
+  private ExecutorService executorService;
+  private int timeoutSec;
 
   @Override
   public void init(ServletConfig servletConfig) throws ServletException {
@@ -156,12 +169,26 @@ public final class DecodeServlet extends HttpServlet {
     String name = getClass().getSimpleName();
     timer = new Timer(name);
     destHostTracker = new DoSTracker(timer, name, maxAccessPerTime, accessTimeMS, maxEntries, null);
+
+    String maxConcurrentParam = servletConfig.getInitParameter("maxConcurrent");
+    int maxConcurrent = maxConcurrentParam == null
+        ? DEFAULT_MAX_CONCURRENT
+        : Integer.parseInt(maxConcurrentParam);
+    ThreadPoolExecutor pool = new ThreadPoolExecutor(
+        maxConcurrent, maxConcurrent, 60L, TimeUnit.SECONDS, new SynchronousQueue<>());
+    pool.allowCoreThreadTimeOut(true);
+    executorService = pool;
+
+    String timeoutSecParam = servletConfig.getInitParameter("timeoutSec");
+    timeoutSec = timeoutSecParam == null
+        ? DEFAULT_TIMEOUT_SEC
+        : Integer.parseInt(timeoutSecParam);
   }
 
   static Collection<String> loadBlockedURLSubstrings(URL blockURL) throws IOException {
     Collection<String> result = new ArrayList<>();
     for (String line : Resources.readLines(blockURL, StandardCharsets.UTF_8)) {
-      String trimmed = line.trim();
+      String trimmed = line.trim().toLowerCase(Locale.ROOT);
       if (!trimmed.isEmpty()) {
         result.add(trimmed);
       }
@@ -177,6 +204,14 @@ public final class DecodeServlet extends HttpServlet {
     }
     if (timer != null) {
       timer.cancel();
+    }
+    if (executorService != null) {
+      executorService.shutdownNow();
+      try {
+        executorService.awaitTermination(5, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
@@ -213,6 +248,12 @@ public final class DecodeServlet extends HttpServlet {
       return;
     }
 
+    URI targetURI = imageURI;
+    String sanitizedURIString = imageURIString;
+    executeWithTimeout(() -> decodeURI(targetURI, sanitizedURIString), request, response);
+  }
+
+  private DecodeOutcome decodeURI(URI imageURI, String originalURIString) throws ServletException, IOException {
     // Shortcut for data URI
     if ("data".equalsIgnoreCase(imageURI.getScheme())) {
       byte[] imageBytes;
@@ -220,47 +261,44 @@ public final class DecodeServlet extends HttpServlet {
         imageBytes = decodeDataURI(imageURI);
       } catch (IllegalArgumentException iae) {
         log.info("Data URI too large: " + iae.getMessage());
-        errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-        return;
+        return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
       } catch (IOException ioe) {
-        log.info("Error " + ioe + " while reading data URI: " + imageURIString);
-        errorResponse(request, response, "badurl");
-        return;
+        log.info("Error " + ioe + " while reading data URI: " + originalURIString);
+        return DecodeOutcome.error("badurl");
       }
       try (InputStream is = new ByteArrayInputStream(imageBytes)) {
-        processStream(is, request, response);
+        return processStream(is);
       }
-      return;
     }
 
+    URI currentURI = imageURI;
     for (int redirects = 0; ; redirects++) {
-      String currentURIString = imageURI.toString();
+      if (Thread.currentThread().isInterrupted()) {
+        return null;
+      }
+      String currentURIString = currentURI.toString();
       if (isBlockedURL(currentURIString)) {
         log.info("Disallowed URI " + currentURIString);
-        errorResponse(request, response, HttpServletResponse.SC_FORBIDDEN, "badurl");
-        return;
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
       URL imageURL;
       try {
-        imageURL = imageURI.toURL();
+        imageURL = currentURI.toURL();
       } catch (MalformedURLException ignored) {
         log.info("URI is not a URL: " + currentURIString);
-        errorResponse(request, response, "badurl");
-        return;
+        return DecodeOutcome.error("badurl");
       }
 
       String protocol = imageURL.getProtocol();
       if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
         log.info("URL protocol was not valid: " + currentURIString);
-        errorResponse(request, response, "badurl");
-        return;
+        return DecodeOutcome.error("badurl");
       }
 
-      String normalizedHost = normalizeHost(imageURI.getHost());
+      String normalizedHost = normalizeHost(currentURI.getHost());
       if (normalizedHost == null || destHostTracker.isBanned(normalizedHost) || !isAllowedHost(normalizedHost)) {
-        errorResponse(request, response, HttpServletResponse.SC_FORBIDDEN, "badurl");
-        return;
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
       HttpURLConnection connection;
@@ -268,8 +306,7 @@ public final class DecodeServlet extends HttpServlet {
         connection = (HttpURLConnection) imageURL.openConnection();
       } catch (IllegalArgumentException ignored) {
         log.info("URL could not be opened: " + currentURIString);
-        errorResponse(request, response, "badurl");
-        return;
+        return DecodeOutcome.error("badurl");
       }
 
       connection.setAllowUserInteraction(false);
@@ -284,66 +321,56 @@ public final class DecodeServlet extends HttpServlet {
           connection.connect();
         } catch (Exception e) {
           log.info("Error " + e + " connecting to " + currentURIString);
-          errorResponse(request, response, "badurl");
-          return;
+          return DecodeOutcome.error("badurl");
         }
 
         int responseCode = connection.getResponseCode();
         if (isRedirect(responseCode)) {
           if (redirects >= MAX_REDIRECTS) {
             log.info("Too many redirects from " + currentURIString);
-            errorResponse(request, response, "badurl");
-            return;
+            return DecodeOutcome.error("badurl");
           }
           String location = connection.getHeaderField(HttpHeaders.LOCATION);
           if (location == null || location.isEmpty()) {
             log.info("Redirect missing Location from " + currentURIString);
-            errorResponse(request, response, "badurl");
-            return;
+            return DecodeOutcome.error("badurl");
           }
           try {
-            imageURI = imageURI.resolve(WHITESPACE.matcher(location).replaceAll(""));
+            currentURI = currentURI.resolve(WHITESPACE.matcher(location).replaceAll(""));
           } catch (IllegalArgumentException ignored) {
             log.info("Invalid redirect Location " + location + " from " + currentURIString);
-            errorResponse(request, response, "badurl");
-            return;
+            return DecodeOutcome.error("badurl");
           }
           continue;
         }
 
         if (responseCode != HttpServletResponse.SC_OK) {
           log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
-          errorResponse(request, response, "badurl");
-          return;
+          return DecodeOutcome.error("badurl");
         }
-        int contentLength = connection.getHeaderFieldInt(HttpHeaders.CONTENT_LENGTH, -1);
+        long contentLength = connection.getContentLengthLong();
         if (contentLength == 0) {
           log.info("Empty content length: " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
-          return;
+          return DecodeOutcome.error(HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
         }
         if (contentLength > MAX_IMAGE_SIZE) {
           log.info("Too large: " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-          return;
+          return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
         }
         // Assume we'll only handle image/* content types
         String contentType = connection.getContentType();
         if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
           log.info("Wrong content type " + contentType + ": " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
-          return;
+          return DecodeOutcome.error(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
         }
 
         try (InputStream is = connection.getInputStream()) {
           log.info("Decoding " + currentURIString);
-          processStream(is, request, response);
+          return processStream(is);
         }
-        return;
       } catch (IOException ioe) {
         log.info("Error " + ioe + " processing " + currentURIString);
-        errorResponse(request, response, "badurl");
-        return;
+        return DecodeOutcome.error("badurl");
       } finally {
         connection.disconnect();
       }
@@ -352,9 +379,14 @@ public final class DecodeServlet extends HttpServlet {
   }
 
   private boolean isBlockedURL(String uriString) {
-    if (!blockedURLSubstrings.isEmpty()) {
-      for (CharSequence substring : blockedURLSubstrings) {
-        if (uriString.contains(substring)) {
+    return isBlockedURL(uriString, blockedURLSubstrings);
+  }
+
+  static boolean isBlockedURL(String uriString, Collection<String> blockedSubstrings) {
+    if (!blockedSubstrings.isEmpty()) {
+      String lowerURI = uriString.toLowerCase(Locale.ROOT);
+      for (String substring : blockedSubstrings) {
+        if (lowerURI.contains(substring.toLowerCase(Locale.ROOT))) {
           return true;
         }
       }
@@ -504,29 +536,116 @@ public final class DecodeServlet extends HttpServlet {
     if (fileUploadPart == null) {
       log.info("File upload was not multipart");
       errorResponse(request, response, "badimage");
-    } else {
-      log.info("Decoding uploaded file " + fileUploadPart.getSubmittedFileName());
-      try (InputStream is = fileUploadPart.getInputStream()) {
-        processStream(is, request, response);
+      return;
+    }
+    if (fileUploadPart.getSize() > MAX_IMAGE_SIZE) {
+      log.info("Uploaded file exceeds maximum image size");
+      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+      return;
+    }
+    byte[] uploadBytes;
+    try (InputStream is = fileUploadPart.getInputStream()) {
+      uploadBytes = ByteStreams.toByteArray(ByteStreams.limit(is, MAX_IMAGE_SIZE + 1));
+    }
+    if (uploadBytes.length > MAX_IMAGE_SIZE) {
+      log.info("Uploaded file exceeds maximum image size");
+      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+      return;
+    }
+    log.info("Decoding uploaded file " + fileUploadPart.getSubmittedFileName());
+    executeWithTimeout(() -> {
+      try (InputStream is = new ByteArrayInputStream(uploadBytes)) {
+        return processStream(is);
       }
+    }, request, response);
+  }
+
+  void executeWithTimeout(Callable<DecodeOutcome> task,
+                          HttpServletRequest request,
+                          HttpServletResponse response) throws ServletException, IOException {
+    Future<DecodeOutcome> future;
+    try {
+      future = executorService.submit(task);
+    } catch (RejectedExecutionException ree) {
+      writePlainMessage(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Server busy");
+      return;
+    }
+
+    DecodeOutcome outcome;
+    try {
+      outcome = future.get(timeoutSec, TimeUnit.SECONDS);
+    } catch (TimeoutException e) {
+      future.cancel(true);
+      writePlainMessage(response, HttpServletResponse.SC_REQUEST_TIMEOUT, "Request took too long");
+      return;
+    } catch (InterruptedException e) {
+      future.cancel(true);
+      Thread.currentThread().interrupt();
+      writePlainMessage(response, HttpServletResponse.SC_REQUEST_TIMEOUT, "Request took too long");
+      return;
+    } catch (ExecutionException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof ServletException) {
+        throw (ServletException) cause;
+      }
+      if (cause instanceof IOException) {
+        throw (IOException) cause;
+      }
+      throw new ServletException(cause);
+    }
+
+    writeOutcome(outcome, request, response);
+  }
+
+  private static void writePlainMessage(HttpServletResponse response,
+                                        int status,
+                                        String message) throws IOException {
+    response.setStatus(status);
+    response.setContentType(MediaType.PLAIN_TEXT_UTF_8.toString());
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+    response.getWriter().write(message);
+  }
+
+  private static void writeOutcome(DecodeOutcome outcome,
+                                   HttpServletRequest request,
+                                   HttpServletResponse response) throws ServletException, IOException {
+    if (outcome == null) {
+      writePlainMessage(response, HttpServletResponse.SC_REQUEST_TIMEOUT, "Request took too long");
+      return;
+    }
+    if (outcome.getErrorKey() != null) {
+      errorResponse(request, response, outcome.getErrorStatus(), outcome.getErrorKey());
+      return;
+    }
+    Collection<Result> results = outcome.getResults();
+    String fullParameter = request.getParameter("full");
+    boolean minimalOutput = fullParameter != null && !Boolean.parseBoolean(fullParameter);
+    if (minimalOutput) {
+      response.setContentType(MediaType.PLAIN_TEXT_UTF_8.toString());
+      response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+      try (Writer out = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8)) {
+        for (Result result : results) {
+          out.write(result.getText());
+          out.write('\n');
+        }
+      }
+    } else {
+      request.setAttribute("results", results);
+      request.getRequestDispatcher("decoderesult.jspx").forward(request, response);
     }
   }
 
-  static void processStream(InputStream is,
-                            HttpServletRequest request,
-                            HttpServletResponse response) throws ServletException, IOException {
+  static DecodeOutcome processStream(InputStream is) throws ServletException {
 
     CountingInputStream counting = new CountingInputStream(ByteStreams.limit(is, MAX_IMAGE_SIZE + 1));
     BufferedImage image;
     try (ImageInputStream iis = ImageIO.createImageInputStream(counting)) {
       if (iis == null) {
-        errorResponse(request, response, "badimage");
-        return;
+        return DecodeOutcome.error("badimage");
       }
       Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
       if (!readers.hasNext()) {
-        errorResponse(request, response, "badimage");
-        return;
+        return DecodeOutcome.error("badimage");
       }
       ImageReader reader = readers.next();
       try {
@@ -535,18 +654,15 @@ public final class DecodeServlet extends HttpServlet {
         int height = reader.getHeight(0);
         if (counting.getCount() > MAX_IMAGE_SIZE) {
           log.info("Stream exceeds maximum image size");
-          errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-          return;
+          return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
         }
         if (height <= 1 || width <= 1) {
           log.info("Dimensions too small: " + width + 'x' + height);
-          errorResponse(request, response, "badimage");
-          return;
+          return DecodeOutcome.error("badimage");
         }
         if ((long) height * width > MAX_PIXELS) {
           log.info("Dimensions too large: " + width + 'x' + height);
-          errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-          return;
+          return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
         }
         image = reader.read(0);
       } finally {
@@ -555,36 +671,30 @@ public final class DecodeServlet extends HttpServlet {
     } catch (Exception e) {
       if (counting.getCount() > MAX_IMAGE_SIZE) {
         log.info("Stream exceeds maximum image size");
-        errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-        return;
+        return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
       }
       // Many possible failures from JAI, so just catch anything as a failure
       log.info(e.toString());
-      errorResponse(request, response, "badimage");
-      return;
+      return DecodeOutcome.error("badimage");
     }
     if (counting.getCount() > MAX_IMAGE_SIZE) {
       if (image != null) {
         image.flush();
       }
       log.info("Stream exceeds maximum image size");
-      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-      return;
+      return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
     }
     if (image == null) {
-      errorResponse(request, response, "badimage");
-      return;
+      return DecodeOutcome.error("badimage");
     }
     try {
-      processImage(image, request, response);
+      return processImage(image);
     } finally {
       image.flush();
     }
   }
 
-  private static void processImage(BufferedImage image,
-                                   HttpServletRequest request,
-                                   HttpServletResponse response) throws IOException, ServletException {
+  private static DecodeOutcome processImage(BufferedImage image) throws ServletException {
 
     LuminanceSource source = new BufferedImageLuminanceSource(image);
     BinaryBitmap bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(source));
@@ -642,15 +752,15 @@ public final class DecodeServlet extends HttpServlet {
         }
       }
 
+      if (Thread.currentThread().isInterrupted()) {
+        return null;
+      }
+
       if (results.isEmpty()) {
-        try {
-          throw savedException == null ? NotFoundException.getNotFoundInstance() : savedException;
-        } catch (FormatException | ChecksumException e) {
-          errorResponse(request, response, "format");
-        } catch (ReaderException e) { // Including NotFoundException
-          errorResponse(request, response, "notfound");
+        if (savedException instanceof FormatException || savedException instanceof ChecksumException) {
+          return DecodeOutcome.error("format");
         }
-        return;
+        return DecodeOutcome.error("notfound");
       }
 
     } catch (RuntimeException re) {
@@ -659,26 +769,9 @@ public final class DecodeServlet extends HttpServlet {
       throw new ServletException(re);
     }
 
-    if (Thread.currentThread().isInterrupted()) {
-      return;
-    }
-
-    String fullParameter = request.getParameter("full");
-    boolean minimalOutput = fullParameter != null && !Boolean.parseBoolean(fullParameter);
-    if (minimalOutput) {
-      response.setContentType(MediaType.PLAIN_TEXT_UTF_8.toString());
-      response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-      try (Writer out = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8)) {
-        for (Result result : results) {
-          out.write(result.getText());
-          out.write('\n');
-        }
-      }
-    } else {
-      request.setAttribute("results", results);
-      request.getRequestDispatcher("decoderesult.jspx").forward(request, response);
-    }
+    return DecodeOutcome.success(results);
   }
+
   private static void errorResponse(HttpServletRequest request,
                                     HttpServletResponse response,
                                     String key) throws ServletException, IOException {
@@ -704,6 +797,42 @@ public final class DecodeServlet extends HttpServlet {
     } else {
       response.setStatus(httpStatus);
       dispatcher.forward(request, response);
+    }
+  }
+
+  static final class DecodeOutcome {
+    private final Collection<Result> results;
+    private final int errorStatus;
+    private final String errorKey;
+
+    private DecodeOutcome(Collection<Result> results, int errorStatus, String errorKey) {
+      this.results = results;
+      this.errorStatus = errorStatus;
+      this.errorKey = errorKey;
+    }
+
+    static DecodeOutcome success(Collection<Result> results) {
+      return new DecodeOutcome(results, HttpServletResponse.SC_OK, null);
+    }
+
+    static DecodeOutcome error(String key) {
+      return new DecodeOutcome(null, HttpServletResponse.SC_BAD_REQUEST, key);
+    }
+
+    static DecodeOutcome error(int httpStatus, String key) {
+      return new DecodeOutcome(null, httpStatus, key);
+    }
+
+    Collection<Result> getResults() {
+      return results;
+    }
+
+    int getErrorStatus() {
+      return errorStatus;
+    }
+
+    String getErrorKey() {
+      return errorKey;
     }
   }
 
