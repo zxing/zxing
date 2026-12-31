@@ -984,6 +984,50 @@ public final class EncoderTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testMinimalEncoderGS1WithECI() throws Exception {
+    // Previously selected Version 27 and Version 10 due to unaccounted 12-bit default ECI in GS1 DP
+    // and comparing version buckets by raw bit size instead of QR version.
+    MinimalEncoder.ResultList alphaEci =
+        MinimalEncoder.encode("ABCDEF\u0150", null, null, true, ErrorCorrectionLevel.L);
+    assertEquals(1, alphaEci.getVersion().getVersionNumber());
+    assertEquals("ECI(ISO-8859-2),FNC1_FIRST_POSITION(),BYTE(ABCDEF.)", alphaEci.toString());
+
+    MinimalEncoder.ResultList numEci =
+        MinimalEncoder.encode("123\u0150", null, null, true, ErrorCorrectionLevel.L);
+    assertEquals(1, numEci.getVersion().getVersionNumber());
+    assertEquals("ECI(ISO-8859-2),FNC1_FIRST_POSITION(),BYTE(123.)", numEci.toString());
+
+    // Previously threw WriterException on fixed QR_VERSION=1, L=H (chose 80-bit path over 68-bit ECI-first path)
+    Map<EncodeHintType,Object> hints = new EnumMap<>(EncodeHintType.class);
+    hints.put(EncodeHintType.QR_COMPACT, Boolean.TRUE);
+    hints.put(EncodeHintType.GS1_FORMAT, Boolean.TRUE);
+    hints.put(EncodeHintType.QR_VERSION, 1);
+    QRCode fixedV1 = Encoder.encode("123\u0150\u0150", ErrorCorrectionLevel.H, hints);
+    assertEquals(1, fixedV1.getVersion().getVersionNumber());
+    com.google.zxing.common.BitMatrix matrix =
+        com.google.zxing.qrcode.QRCodeWriter.renderResult(fixedV1, 0, 0, 4);
+    assertEquals("123\u0150\u0150", new com.google.zxing.qrcode.QRCodeReader()
+        .decode(new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(
+            new com.google.zxing.RGBLuminanceSource(matrix.getWidth(), matrix.getHeight(), toPixels(matrix)))))
+        .getText());
+
+    // Non-ECI prefix followed by multiple ECIs should incur the 12-bit default ECI cost only once
+    MinimalEncoder.ResultList multiEci =
+        MinimalEncoder.encode("1234567890\u0150\u0150\u015C\u015C", null, null, true, ErrorCorrectionLevel.L);
+    assertEquals(1, multiEci.getVersion().getVersionNumber());
+    assertEquals("ECI(ISO-8859-1),FNC1_FIRST_POSITION(),NUMERIC(1234567890)," +
+        "ECI(ISO-8859-2),BYTE(..),ECI(ISO-8859-3),BYTE(..)", multiEci.toString());
+
+    // DP must preserve ECI-already-emitted state separately from no-ECI state at ISO-8859-1
+    MinimalEncoder.ResultList stateSplit =
+        MinimalEncoder.encode("\u30A2a\u30A2\u00F1\u00F1\u00F1\u00F1\u00F1\u0150",
+            null, null, true, ErrorCorrectionLevel.L);
+    assertEquals(2, stateSplit.getVersion().getVersionNumber());
+    assertEquals("ECI(Shift_JIS),FNC1_FIRST_POSITION(),BYTE(.a.)," +
+        "ECI(ISO-8859-1),BYTE(.....),ECI(ISO-8859-2),BYTE(.)", stateSplit.toString());
+  }
+
   static void verifyMinimalEncoding(String input, String expectedResult, Charset priorityCharset, boolean isGS1) 
       throws Exception {
     MinimalEncoder.ResultList result = MinimalEncoder.encode(input, null, priorityCharset, isGS1,
