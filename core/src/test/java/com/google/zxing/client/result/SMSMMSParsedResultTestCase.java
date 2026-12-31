@@ -46,6 +46,13 @@ public final class SMSMMSParsedResultTestCase extends Assert {
            "sms:+15551212;via=999333");
   }
 
+  @Test
+  public void testFieldNamesAreCaseInsensitive() {
+    doTest("sms:+15551212?Subject=Foo&Body=Bar", "+15551212", "Foo", "Bar", null,
+           "sms:+15551212?body=Bar&subject=Foo");
+    doTest("SMS:+15551212?BODY=BAR", "+15551212", null, "BAR", null, "sms:+15551212?body=BAR");
+  }
+
   private static void doTest(String contents,
                              String number,
                              String subject,

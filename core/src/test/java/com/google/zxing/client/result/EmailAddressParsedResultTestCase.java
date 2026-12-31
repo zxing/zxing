@@ -163,6 +163,22 @@ public final class EmailAddressParsedResultTestCase extends Assert {
   }
 
   @Test
+  public void testFieldNamesAreCaseInsensitive() {
+    doTest("mailto:bob@example.org?Cc=foo@example.org&Bcc=srowen@example.org&Subject=Baz&Body=Buzz",
+           new String[] {"bob@example.org"},
+           new String[] {"foo@example.org"},
+           new String[] {"srowen@example.org"},
+           "Baz",
+           "Buzz");
+    doTest("MAILTO:?TO=bob+ietf@example.org&CC=foo+ietf@example.org&BCC=srowen@example.org&SUBJECT=BAZ&BODY=BUZZ",
+           new String[] {"bob+ietf@example.org"},
+           new String[] {"foo+ietf@example.org"},
+           new String[] {"srowen@example.org"},
+           "BAZ",
+           "BUZZ");
+  }
+
+  @Test
   public void testEmailDocomo() {
     doTest("MATMSG:TO:srowen@example.org;;", "srowen@example.org", null, null);
     doTest("MATMSG:TO:srowen@example.org;SUB:Stuff;;", "srowen@example.org", "Stuff", null);
