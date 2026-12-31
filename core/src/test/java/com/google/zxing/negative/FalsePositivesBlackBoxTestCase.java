@@ -27,10 +27,10 @@ public final class FalsePositivesBlackBoxTestCase extends AbstractNegativeBlackB
 
   public FalsePositivesBlackBoxTestCase() {
     super("src/test/resources/blackbox/falsepositives");
-    addTest(2, 0.0f);
-    addTest(2, 90.0f);
-    addTest(2, 180.0f);
-    addTest(2, 270.0f);
+    addTest(3, 0.0f);
+    addTest(3, 90.0f);
+    addTest(3, 180.0f);
+    addTest(3, 270.0f);
   }
 
 }
