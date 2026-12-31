@@ -220,7 +220,7 @@ final class GeneralAppIdDecoder {
     return new BlockParsedResult();
   }
 
-  private BlockParsedResult parseAlphaBlock() {
+  private BlockParsedResult parseAlphaBlock() throws FormatException {
     while (isStillAlpha(current.getPosition())) {
       DecodedChar alpha = decodeAlphanumeric(current.getPosition());
       current.setPosition(alpha.getNewPosition());
@@ -272,7 +272,8 @@ final class GeneralAppIdDecoder {
     }
 
     int eightBitValue = extractNumericValueFromBitArray(pos, 8);
-    return eightBitValue >= 232 && eightBitValue < 253;
+    // Include invalid 253..255 so decodeIsoIec646 throws FormatException instead of silently truncating
+    return eightBitValue >= 232;
 
   }
 
@@ -383,11 +384,12 @@ final class GeneralAppIdDecoder {
       return false;
     }
 
-    int sixBitValue =  extractNumericValueFromBitArray(pos, 6);
-    return sixBitValue >= 16 && sixBitValue < 63; // 63 not included
+    int sixBitValue = extractNumericValueFromBitArray(pos, 6);
+    // Include invalid 63 so decodeAlphanumeric throws FormatException instead of silently truncating
+    return sixBitValue >= 32;
   }
 
-  private DecodedChar decodeAlphanumeric(int pos) {
+  private DecodedChar decodeAlphanumeric(int pos) throws FormatException {
     int fiveBitValue = extractNumericValueFromBitArray(pos, 5);
     if (fiveBitValue == 15) {
       return new DecodedChar(pos + 5, DecodedChar.FNC1);
@@ -421,7 +423,7 @@ final class GeneralAppIdDecoder {
         c = '/';
         break;
       default:
-        throw new IllegalStateException("Decoding invalid alphanumeric value: " + sixBitValue);
+        throw FormatException.getFormatInstance();
     }
     return new DecodedChar(pos + 6, c);
   }

@@ -57,6 +57,9 @@ final class AI01393xDecoder extends AI01decoder {
 
     int firstThreeDigits = this.getGeneralDecoder().extractNumericValueFromBitArray(
         HEADER_SIZE + GTIN_SIZE + LAST_DIGIT_SIZE, FIRST_THREE_DIGITS_SIZE);
+    if (firstThreeDigits >= 1000) {
+      throw FormatException.getFormatInstance();
+    }
 
     StringBuilder initialRemaining = new StringBuilder(7);
     initialRemaining.append("393").append(lastAIdigit);

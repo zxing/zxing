@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import com.google.zxing.common.BitArray;
 
 /**
@@ -40,7 +41,7 @@ abstract class AI01decoder extends AbstractExpandedDecoder {
     super(information);
   }
 
-  final void encodeCompressedGtin(StringBuilder buf, int currentPos) {
+  final void encodeCompressedGtin(StringBuilder buf, int currentPos) throws FormatException {
     buf.append("(01)");
     int initialPosition = buf.length();
     buf.append('9');
@@ -48,9 +49,13 @@ abstract class AI01decoder extends AbstractExpandedDecoder {
     encodeCompressedGtinWithoutAI(buf, currentPos, initialPosition);
   }
 
-  final void encodeCompressedGtinWithoutAI(StringBuilder buf, int currentPos, int initialBufferPosition) {
+  final void encodeCompressedGtinWithoutAI(StringBuilder buf, int currentPos, int initialBufferPosition)
+      throws FormatException {
     for (int i = 0; i < 4; ++i) {
       int currentBlock = this.getGeneralDecoder().extractNumericValueFromBitArray(currentPos + 10 * i, 10);
+      if (currentBlock >= 1000) {
+        throw FormatException.getFormatInstance();
+      }
       if (currentBlock / 100 == 0) {
         buf.append('0');
       }

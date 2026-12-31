@@ -721,13 +721,36 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     int group = (13 - oddSum) / 2;
     int oddWidest = SYMBOL_WIDEST[group];
     int evenWidest = 9 - oddWidest;
+    // Expanded character groups 0 and 1 restrict oddCounts[0] <= 4 (ISO/IEC 24724 Table 16)
+    if (oddCounts[0] > 4 ||
+        !areValidElementCounts(oddCounts, oddWidest, true) ||
+        !areValidElementCounts(evenCounts, evenWidest, false)) {
+      throw NotFoundException.getNotFoundInstance();
+    }
     int vOdd = RSSUtils.getRSSvalue(oddCounts, oddWidest, true);
     int vEven = RSSUtils.getRSSvalue(evenCounts, evenWidest, false);
     int tEven = EVEN_TOTAL_SUBSET[group];
     int gSum = GSUM[group];
     int value = vOdd * tEven + vEven + gSum;
+    // Symbol characters carry 12-bit values (0..4095); group 4 can otherwise produce up to 4191
+    if (value > 4095) {
+      throw NotFoundException.getNotFoundInstance();
+    }
 
     return new DataCharacter(value, checksumPortion);
+  }
+
+  private static boolean areValidElementCounts(int[] counts, int maxWidth, boolean noNarrow) {
+    boolean hasNarrow = false;
+    for (int count : counts) {
+      if (count < 1 || count > maxWidth) {
+        return false;
+      }
+      if (count == 1) {
+        hasNarrow = true;
+      }
+    }
+    return !noNarrow || hasNarrow;
   }
 
   private static boolean isNotA1left(FinderPattern pattern, boolean isOddPattern, boolean leftChar) {
