@@ -141,6 +141,13 @@ final class EncoderContext {
     }
   }
 
+  SymbolInfo lookupSymbolInfo(int len) {
+    if (this.symbolInfo != null && len <= this.symbolInfo.getDataCapacity()) {
+      return this.symbolInfo;
+    }
+    return SymbolInfo.lookup(len, shape, minSize, maxSize, false);
+  }
+
   public void resetSymbolInfo() {
     this.symbolInfo = null;
   }

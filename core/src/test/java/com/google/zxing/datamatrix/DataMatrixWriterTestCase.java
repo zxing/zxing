@@ -390,6 +390,7 @@ public final class DataMatrixWriterTestCase extends Assert {
   }
 
   @Test
+  @SuppressWarnings("deprecation")
   public void testForceC40ShortAndExtendedAsciiTailRoundTrip() throws Exception {
     Map<EncodeHintType,Object> encodeHints = Collections.singletonMap(EncodeHintType.FORCE_C40, Boolean.TRUE);
     Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
@@ -408,10 +409,34 @@ public final class DataMatrixWriterTestCase extends Assert {
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAA\u00C1",
         "AAAAAAAA!",
         "AAAAAAAAa",
-        "AAAAAAAA\u0001"
+        "AAAAAAAA\u0001",
+        "\u00E1\u00E1\u00C1!",
+        "AAA\u00E1\u00E1\u00C1\u00C1\u00C1!"
     };
     for (String payload : payloads) {
       BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, encodeHints);
+      assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix), pureHints).getText());
+    }
+
+    // Backtracked FORCE_C40 payloads must fit in the smaller symbol under MAX_SIZE
+    Map<EncodeHintType,Object> constrainedHints = new EnumMap<>(EncodeHintType.class);
+    constrainedHints.put(EncodeHintType.FORCE_C40, Boolean.TRUE);
+    constrainedHints.put(EncodeHintType.MAX_SIZE, new Dimension(14, 14));
+    BitMatrix constrained = new DataMatrixWriter().encode("\u00E1\u00E1\u00C1!", BarcodeFormat.DATA_MATRIX,
+        0, 0, constrainedHints);
+    assertEquals(new Dimension(14, 14), new Dimension(constrained.getWidth(), constrained.getHeight()));
+    assertEquals("\u00E1\u00E1\u00C1!", new DataMatrixReader().decode(toBitmap(constrained), pureHints).getText());
+
+    // C40/Text EOD backtracking round-trip
+    String[] eodPayloads = {
+        "AIMAIMAIMAA!",
+        "aimaimaimaa!",
+        "AIMAIMAIMAA\u00C1",
+        "12AIMAIMAA!",
+        "12AIMAIMAA\u00C1"
+    };
+    for (String payload : eodPayloads) {
+      BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0);
       assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix), pureHints).getText());
     }
   }

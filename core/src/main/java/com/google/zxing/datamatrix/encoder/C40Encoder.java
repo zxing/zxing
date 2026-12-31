@@ -37,18 +37,11 @@ class C40Encoder implements Encoder {
         backtrackBufferLength = buffer.length();
       }
     }
-    if (backtrackBufferLength != buffer.length()) {
-      int unwritten = (buffer.length() / 3) * 2;
-
-      int curCodewordCount = context.getCodewordCount() + unwritten + 1; // +1 for the latch to C40
-      context.updateSymbolInfo(curCodewordCount);
-      int available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
-      int rest = buffer.length() % 3;
-      if ((rest == 2 && available != 2) ||
-          (rest == 1 && (lastCharSize > 1 || available != 1))) {
-        buffer.setLength(backtrackBufferLength);
-        context.pos = backtrackStartPosition;
-      }
+    if (backtrackBufferLength != buffer.length() &&
+        shouldBacktrack(context, buffer.length(), lastCharSize, 1)) { // +1 for the latch to C40
+      buffer.setLength(backtrackBufferLength);
+      context.pos = backtrackStartPosition;
+      context.resetSymbolInfo();
     }
     if (buffer.length() > 0) {
       context.writeCodeword(HighLevelEncoder.LATCH_TO_C40);
@@ -62,42 +55,21 @@ class C40Encoder implements Encoder {
   public void encode(EncoderContext context) {
     //step C
     StringBuilder buffer = new StringBuilder();
+    int backtrackStartPosition = context.pos;
+    int backtrackBufferLength = 0;
     while (context.hasMoreCharacters()) {
       char c = context.getCurrentChar();
       context.pos++;
 
       int lastCharSize = encodeChar(context, c, buffer);
 
-      int unwritten = (buffer.length() / 3) * 2;
-
-      int curCodewordCount = context.getCodewordCount() + unwritten;
-      context.updateSymbolInfo(curCodewordCount);
-      int available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
-
-      if (!context.hasMoreCharacters()) {
-        //Avoid having a single C40 value in the last triplet
-        StringBuilder removed = new StringBuilder();
-        if ((buffer.length() % 3) == 2 && available != 2) {
-          backtrackOneCharacter(context, buffer, removed, lastCharSize);
-          unwritten = (buffer.length() / 3) * 2;
-          curCodewordCount = context.getCodewordCount() + unwritten;
-          context.updateSymbolInfo(curCodewordCount);
-          available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
-          lastCharSize = lastEncodedCharSize(context, buffer, removed);
-        }
-        while ((buffer.length() % 3) == 1 && (lastCharSize > 1 || available != 1)) {
-          backtrackOneCharacter(context, buffer, removed, lastCharSize);
-          unwritten = (buffer.length() / 3) * 2;
-          curCodewordCount = context.getCodewordCount() + unwritten;
-          context.updateSymbolInfo(curCodewordCount);
-          available = context.getSymbolInfo().getDataCapacity() - curCodewordCount;
-          lastCharSize = lastEncodedCharSize(context, buffer, removed);
-        }
-        break;
-      }
-
       int count = buffer.length();
       if ((count % 3) == 0) {
+        backtrackStartPosition = context.pos;
+        backtrackBufferLength = count;
+        if (!context.hasMoreCharacters()) {
+          break;
+        }
         int newMode = HighLevelEncoder.lookAheadTest(context.getMessage(), context.pos, getEncodingMode(),
             context.isGs1());
         if (newMode != getEncodingMode()) {
@@ -105,28 +77,35 @@ class C40Encoder implements Encoder {
           context.signalEncoderChange(HighLevelEncoder.ASCII_ENCODATION);
           break;
         }
+      } else if (!context.hasMoreCharacters()) {
+        // Backtrack to the last triplet boundary unless ISO/IEC 16022 §5.2.5.2 allows keeping the partial tail
+        // directly at end-of-symbol (without unlatching after a Shift 1 pad value).
+        if (shouldBacktrack(context, count, lastCharSize, 0)) {
+          buffer.setLength(backtrackBufferLength);
+          context.pos = backtrackStartPosition;
+          context.resetSymbolInfo();
+        }
+        break;
       }
     }
     handleEOD(context, buffer);
   }
 
-  private int lastEncodedCharSize(EncoderContext context, StringBuilder buffer, StringBuilder scratch) {
-    if (buffer.length() == 0 || context.pos == 0) {
-      return 0;
+  private static boolean shouldBacktrack(EncoderContext context,
+                                         int bufferLength,
+                                         int lastCharSize,
+                                         int extraCodewords) {
+    int unwritten = (bufferLength / 3) * 2;
+    int curCodewordCount = context.getCodewordCount() + unwritten + extraCodewords;
+    // Use non-failing lookup so an oversized partial tail can still backtrack and fit in a smaller symbol.
+    SymbolInfo symbolInfo = context.lookupSymbolInfo(curCodewordCount);
+    if (symbolInfo == null) {
+      return true;
     }
-    scratch.setLength(0);
-    return encodeChar(context, context.getMessage().charAt(context.pos - 1), scratch);
-  }
-
-  private int backtrackOneCharacter(EncoderContext context,
-                                    StringBuilder buffer, StringBuilder removed, int lastCharSize) {
-    int count = buffer.length();
-    buffer.delete(count - lastCharSize, count);
-    context.pos--;
-    char c = context.getCurrentChar();
-    lastCharSize = encodeChar(context, c, removed);
-    context.resetSymbolInfo(); //Deal with possible reduction in symbol size
-    return lastCharSize;
+    int available = symbolInfo.getDataCapacity() - curCodewordCount;
+    int rest = bufferLength % 3;
+    return (rest == 2 && available != 2) ||
+        (rest == 1 && (lastCharSize > 1 || available != 1));
   }
 
   static void writeNextTriplet(EncoderContext context, StringBuilder buffer) {
