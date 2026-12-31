@@ -21,6 +21,7 @@ import com.google.zxing.FormatException;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.DecoderResult;
 
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.junit.Test;
@@ -114,6 +115,62 @@ public final class DecoderTestCase extends Assert {
     } catch (FormatException expected) {
       // good
     }
+  }
+
+  @Test
+  public void testPostCode3SentinelRejected() {
+    // Postcode character 0 uses bits 39..42 (low 4 bits of byte 6) and 31..32 (high 2 bits of byte 5).
+    for (int sentinel : new int[] {27, 33, 59, 63}) { // ECI, PAD, SHIFTB, LATCHB
+      byte[] datawords = new byte[94];
+      datawords[6] = (byte) (sentinel >> 2);
+      datawords[5] = (byte) ((sentinel & 0x03) << 4);
+      Arrays.fill(datawords, 10, datawords.length, (byte) 33); // trailing PAD
+      try {
+        DecodedBitStreamParser.decode(datawords, 3);
+        fail("Expected FormatException for postcode sentinel " + sentinel);
+      } catch (FormatException expected) {
+        // good
+      }
+    }
+  }
+
+  @Test
+  public void testNonTrailingPadRejected() throws FormatException {
+    // Trailing PAD is stripped cleanly.
+    assertEquals("AB", decodeMode4(1, 2));
+
+    // Leading PAD (e.g., unsupported Structured Append) and embedded PAD must be rejected.
+    for (int[] message : new int[][] {
+        {33, 1, 2},
+        {1, 33, 2},
+    }) {
+      try {
+        decodeMode4(message);
+        fail("Expected FormatException for non-trailing PAD");
+      } catch (FormatException expected) {
+        // good
+      }
+    }
+  }
+
+  @Test
+  public void testChainedShiftsPreserveLatchedSet() throws FormatException {
+    // SHIFTB then SHIFTC from Set A must return to Set A after one Set C character.
+    assertEquals("A\u00C0B", decodeMode4(1, 59, 60, 0, 2));
+    // SHIFTB then TWOSHIFTA / THREESHIFTA from Set A must return to Set A, not Set B.
+    assertEquals("ABC", decodeMode4(59, 56, 1, 2, 3));
+    assertEquals("ABCD", decodeMode4(59, 57, 1, 2, 3, 4));
+    // SHIFTC interrupting TWOSHIFTA from latched Set B must still return to Set B.
+    assertEquals("\u00C0b", decodeMode4(63, 56, 60, 0, 2));
+  }
+
+  private static String decodeMode4(int... message) throws FormatException {
+    byte[] datawords = new byte[94];
+    Arrays.fill(datawords, 1, datawords.length, (byte) 33); // trailing PAD
+    for (int i = 0; i < message.length; i++) {
+      datawords[1 + i] = (byte) message[i];
+    }
+    return DecodedBitStreamParser.decode(datawords, 4).getText();
   }
 
 }
