@@ -40,7 +40,7 @@ public final class URIResultParser extends ResultParser {
 
   @Override
   public URIParsedResult parse(Result result) {
-    String rawText = getMassagedText(result);
+    String rawText = getMassagedText(result).trim();
     // We specifically handle the odd "URL" scheme here for simplicity and add "URI" for fun
     // Assume anything starting this way really means to be a URI
     if (rawText.startsWith("URL:") || rawText.startsWith("URI:")) {
@@ -51,11 +51,19 @@ public final class URIResultParser extends ResultParser {
       }
       return parsed;
     }
-    rawText = rawText.trim();
+    // Don't let rejected MEBKM:/URLTO: payloads fall through from their dedicated parsers
+    // and be misparsed as generic URIs with scheme "MEBKM" or "URLTO".
+    if (rawText.startsWith("MEBKM:") || rawText.startsWith("URLTO:") || rawText.startsWith("urlto:")) {
+      return null;
+    }
     if (!isBasicallyValidURI(rawText) || isPossiblyMaliciousURI(rawText)) {
       return null;
     }
-    return new URIParsedResult(rawText, null);
+    URIParsedResult parsed = new URIParsedResult(rawText, null);
+    if (isPossiblyMaliciousURI(parsed.getURI())) {
+      return null;
+    }
+    return parsed;
   }
 
   /**
@@ -155,41 +163,43 @@ public final class URIResultParser extends ResultParser {
   }
 
   /**
-   * Linear equivalent of finding {@code :/*([^/@]+)@[^/]+} anywhere in the URI, i.e. user/password
-   * syntax in the authority. A regex with {@link java.util.regex.Matcher#find()} backtracks
-   * quadratically here because ':' is itself a member of the userinfo class {@code [^/@]}, so a
-   * scheme followed by a long run of ':' restarts the greedy scan at every colon. This scans from
-   * each '@' instead, examining each character a constant number of times.
+   * Checks for userinfo ({@code @}) in the authority component of a URI using a single linear
+   * forward scan. Starts after the scheme {@code :} and any consecutive {@code /}, stopping at
+   * the first {@code /}, {@code ?}, or {@code #} so {@code @} in paths, queries, or fragments
+   * (such as {@code otpauth://totp/Issuer:user@example.com?secret=...}) is allowed. Rejects any
+   * {@code @} in a hierarchical authority ({@code :/} or {@code ://}) or before the scheme colon,
+   * and any non-empty userinfo before {@code @} in non-slash form.
    */
   private static boolean containsUserInHost(String uri) {
     int length = uri.length();
-    for (int at = uri.indexOf('@'); at >= 0; at = uri.indexOf('@', at + 1)) {
-      // Host part "[^/]+": at least one non-'/' character must follow '@'.
-      if (at + 1 >= length || uri.charAt(at + 1) == '/') {
-        continue;
+    int colon = -1;
+    for (int i = 0; i < length; i++) {
+      char c = uri.charAt(i);
+      if (c == ':') {
+        colon = i;
+        break;
       }
-      // Userinfo "[^/@]+" ends just before '@'. A ':' inside the run (with a character after it)
-      // can serve as the scheme colon.
-      boolean schemeColon = false;
-      int i = at - 1;
-      while (i >= 0 && uri.charAt(i) != '/' && uri.charAt(i) != '@') {
-        if (uri.charAt(i) == ':' && i <= at - 2) {
-          schemeColon = true;
-        }
-        i--;
-      }
-      if (i + 1 == at) {
-        // No userinfo character immediately before '@'.
-        continue;
-      }
-      if (schemeColon) {
+      if (c == '@') {
         return true;
       }
-      // Otherwise the scheme colon may sit before the run, separated by "/*".
-      while (i >= 0 && uri.charAt(i) == '/') {
-        i--;
+      if (c == '/' || c == '?' || c == '#') {
+        return false;
       }
-      if (i >= 0 && uri.charAt(i) == ':') {
+    }
+    if (colon < 0) {
+      return false;
+    }
+    int authorityStart = colon + 1;
+    while (authorityStart < length && uri.charAt(authorityStart) == '/') {
+      authorityStart++;
+    }
+    boolean hasSlash = authorityStart > colon + 1;
+    for (int i = authorityStart; i < length; i++) {
+      char c = uri.charAt(i);
+      if (c == '/' || c == '?' || c == '#') {
+        return false;
+      }
+      if (c == '@' && (hasSlash || i > authorityStart)) {
         return true;
       }
     }

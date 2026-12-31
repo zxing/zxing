@@ -35,6 +35,7 @@ public final class URIParsedResultTestCase extends Assert {
     doTest("MEBKM:URL:google.com;TITLE:Google;", "http://google.com", "Google");
     doTest("\ufeffMEBKM:URL:google.com;TITLE:Google;", "http://google.com", "Google");
     doTestNotUri("MEBKM:URL:http://google.com@evil.com;;");
+    doTestNotUri("MEBKM:URL:https://@yourbank.com@evil.com;;");
     doTestNotUri("MEBKM:URL:user@evil.com;;");
   }
 
@@ -62,6 +63,18 @@ public final class URIParsedResultTestCase extends Assert {
     doTest("otpauth://remoteaccess?devaddr=00%a1b2%c3d4&devname=foo&key=bar",
            "otpauth://remoteaccess?devaddr=00%a1b2%c3d4&devname=foo&key=bar",
            null);
+    doTest("otpauth://totp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+           "otpauth://totp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+           null);
+    doTest("https://example.com?email=alice@example.com",
+           "https://example.com?email=alice@example.com",
+           null);
+    doTest("https://example.com#alice@example.com",
+           "https://example.com#alice@example.com",
+           null);
+    doTest("https://example.com/events?time=12:00&email=alice@example.com",
+           "https://example.com/events?time=12:00&email=alice@example.com",
+           null);
     doTest("s3://amazon.com:8123", "s3://amazon.com:8123", null);
     doTest("HTTP://R.BEETAGG.COM/?12345", "HTTP://R.BEETAGG.COM/?12345", null);
   }
@@ -81,8 +94,11 @@ public final class URIParsedResultTestCase extends Assert {
     doTestNotUri("A,B:123");
     // URL:/URI: and URLTO: must also reject malicious URIs (including post-massage user@host)
     doTestNotUri("URL:http://google.com@evil.com");
+    doTestNotUri("URL:https://@yourbank.com@evil.com");
     doTestNotUri("URI:user@evil.com");
     doTestNotUri("URLTO:title:http://google.com@evil.com");
+    doTestNotUri("URLTO:title:https://@yourbank.com@evil.com");
+    doTestNotUri("urlto:title:http://google.com@evil.com");
     doTestNotUri("URLTO:title:user@evil.com");
   }
 
@@ -130,6 +146,12 @@ public final class URIParsedResultTestCase extends Assert {
     doTestIsPossiblyMalicious("http://google.com", false);
     doTestIsPossiblyMalicious("http://google.com@evil.com", true);
     doTestIsPossiblyMalicious("http://google.com:@evil.com", true);
+    doTestIsPossiblyMalicious("https://@yourbank.com@evil.com", true);
+    doTestIsPossiblyMalicious("https://@yourbank.com:@evil.com", true);
+    doTestIsPossiblyMalicious("https://@evil.com", true);
+    doTestIsPossiblyMalicious("http:/@yourbank.com@evil.com", true);
+    doTestIsPossiblyMalicious("http:yourbank.com@evil.com", true);
+    doTestIsPossiblyMalicious("http:@yourbank.com@evil.com", true);
     doTestIsPossiblyMalicious("google.com:@evil.com", false);
     doTestIsPossiblyMalicious("https://google.com:443", false);
     doTestIsPossiblyMalicious("https://google.com:443/", false);
