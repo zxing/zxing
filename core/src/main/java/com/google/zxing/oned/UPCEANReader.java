@@ -182,7 +182,7 @@ public abstract class UPCEANReader extends OneDReader {
     // spec might want more whitespace, but in practice this is the maximum we can count on.
     int end = endRange[1];
     int quietEnd = end + (end - endRange[0]);
-    if (quietEnd >= row.getSize() || !row.isRange(end, quietEnd, false)) {
+    if (quietEnd > row.getSize() || !row.isRange(end, quietEnd, false)) {
       throw NotFoundException.getNotFoundInstance();
     }
 

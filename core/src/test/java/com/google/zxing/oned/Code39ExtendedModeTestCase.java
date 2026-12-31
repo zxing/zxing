@@ -26,6 +26,7 @@ import com.google.zxing.ChecksumException;
 import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.Result;
+import com.google.zxing.ResultMetadataType;
 
 /**
  * @author Michael Jahn
@@ -80,6 +81,30 @@ public final class Code39ExtendedModeTestCase extends Assert {
     } catch (NotFoundException expected) {
       // expected
     }
+  }
+
+  @Test
+  public void testSymbologyIdentifier() throws FormatException, ChecksumException, NotFoundException {
+    // "+A" has mod-43 check digit '8' (41 + 10 = 51; 51 % 43 = 8 -> '8').
+    BitMatrix matrix = new Code39Writer().encode("+A8", BarcodeFormat.CODE_39, 0, 0);
+    BitArray row = new BitArray(matrix.getWidth());
+    matrix.getRow(0, row);
+
+    Result plain = new Code39Reader(false, false).decodeRow(0, row, null);
+    assertEquals("+A8", plain.getText());
+    assertEquals("]A0", plain.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    Result checkDigit = new Code39Reader(true, false).decodeRow(0, row, null);
+    assertEquals("+A", checkDigit.getText());
+    assertEquals("]A3", checkDigit.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    Result extended = new Code39Reader(false, true).decodeRow(0, row, null);
+    assertEquals("a8", extended.getText());
+    assertEquals("]A4", extended.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
+
+    Result checkDigitAndExtended = new Code39Reader(true, true).decodeRow(0, row, null);
+    assertEquals("a", checkDigitAndExtended.getText());
+    assertEquals("]A7", checkDigitAndExtended.getResultMetadata().get(ResultMetadataType.SYMBOLOGY_IDENTIFIER));
   }
 
   private static void doTest(String expectedResult, String encodedResult)

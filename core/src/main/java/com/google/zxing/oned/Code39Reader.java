@@ -176,7 +176,10 @@ public final class Code39Reader extends OneDReader {
             new ResultPoint(left, rowNumber),
             new ResultPoint(right, rowNumber)},
         BarcodeFormat.CODE_39);
-    resultObject.putMetadata(ResultMetadataType.SYMBOLOGY_IDENTIFIER, "]A0");
+    // ISO/IEC 15424 modifier: 0 = plain, 3 = mod-43 check digit verified and stripped,
+    // 4 = full ASCII, 7 = both.
+    int symbologyModifier = (usingCheckDigit ? 3 : 0) + (extendedMode ? 4 : 0);
+    resultObject.putMetadata(ResultMetadataType.SYMBOLOGY_IDENTIFIER, "]A" + symbologyModifier);
     return resultObject;
   }
 

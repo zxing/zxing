@@ -40,12 +40,14 @@ public final class MultiFormatUPCEANReader extends OneDReader {
   private static final UPCEANReader[] EMPTY_READER_ARRAY = new UPCEANReader[0];
 
   private final UPCEANReader[] readers;
+  private final boolean canReturnUPCA;
 
   public MultiFormatUPCEANReader(Map<DecodeHintType,?> hints) {
     @SuppressWarnings("unchecked")
     Collection<BarcodeFormat> possibleFormats = hints == null ? null :
         (Collection<BarcodeFormat>) hints.get(DecodeHintType.POSSIBLE_FORMATS);
     Collection<UPCEANReader> readers = new ArrayList<>();
+    boolean allowUPCA = true;
     if (possibleFormats != null) {
       if (possibleFormats.contains(BarcodeFormat.EAN_13)) {
         readers.add(new EAN13Reader());
@@ -58,6 +60,9 @@ public final class MultiFormatUPCEANReader extends OneDReader {
       if (possibleFormats.contains(BarcodeFormat.UPC_E)) {
         readers.add(new UPCEReader());
       }
+      if (!readers.isEmpty()) {
+        allowUPCA = possibleFormats.contains(BarcodeFormat.UPC_A);
+      }
     }
     if (readers.isEmpty()) {
       readers.add(new EAN13Reader());
@@ -66,6 +71,7 @@ public final class MultiFormatUPCEANReader extends OneDReader {
       readers.add(new UPCEReader());
     }
     this.readers = readers.toArray(EMPTY_READER_ARRAY);
+    this.canReturnUPCA = allowUPCA;
   }
 
   @Override
@@ -95,9 +101,10 @@ public final class MultiFormatUPCEANReader extends OneDReader {
         @SuppressWarnings("unchecked")
         Collection<BarcodeFormat> possibleFormats =
             hints == null ? null : (Collection<BarcodeFormat>) hints.get(DecodeHintType.POSSIBLE_FORMATS);
-        boolean canReturnUPCA = possibleFormats == null || possibleFormats.contains(BarcodeFormat.UPC_A);
-  
-        if (ean13MayBeUPCA && canReturnUPCA) {
+        boolean allowUPCA = canReturnUPCA &&
+            (possibleFormats == null || possibleFormats.contains(BarcodeFormat.UPC_A));
+
+        if (ean13MayBeUPCA && allowUPCA) {
           // Transfer the metadata across
           Result resultUPCA = new Result(result.getText().substring(1),
                                          result.getRawBytes(),
