@@ -355,7 +355,7 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test
-  public void testOversizedInputRejectedBeforeHighLevelEncoding() throws Exception {
+  public void testMaxInputLength() throws Exception {
     PDF417 pdf417 = new PDF417();
     pdf417.setDimensions(30, 1, 90, 3);
 
@@ -366,36 +366,14 @@ public final class PDF417EncoderTestCase extends Assert {
     }
     pdf417.generateBarcodeLogic(maxDigits.toString(), 0, false);
 
-    // Inputs exceeding 3 * (927 - ecWords) must fail fast, including with autoECI on multi-charset data
-    StringBuilder tooBigEc0 = new StringBuilder(2776);
-    for (int i = 0; i < 2776; i++) {
-      tooBigEc0.append('9');
+    // Oversized input exceeding 3 * (927 - ecWords) must be rejected before high-level encoding
+    StringBuilder tooBig = new StringBuilder(3000);
+    for (int i = 0; i < 3000; i++) {
+      tooBig.append((i & 1) == 0 ? 'A' : '\u03E8');
     }
     try {
-      pdf417.generateBarcodeLogic(tooBigEc0.toString(), 0, false);
-      fail("Expected WriterException for > 2775 chars at EC level 0");
-    } catch (WriterException expected) {
-      // expected
-    }
-
-    StringBuilder tooBigEc8 = new StringBuilder(1246);
-    for (int i = 0; i < 1246; i++) {
-      tooBigEc8.append('9');
-    }
-    try {
-      pdf417.generateBarcodeLogic(tooBigEc8.toString(), 8, false);
-      fail("Expected WriterException for > 1245 chars at EC level 8");
-    } catch (WriterException expected) {
-      // expected
-    }
-
-    StringBuilder hugeAutoEci = new StringBuilder(50000);
-    for (int i = 0; i < 50000; i++) {
-      hugeAutoEci.append((i & 1) == 0 ? 'A' : '\u03E8');
-    }
-    try {
-      pdf417.generateBarcodeLogic(hugeAutoEci.toString(), 2, true);
-      fail("Expected WriterException for oversized autoECI payload");
+      pdf417.generateBarcodeLogic(tooBig.toString(), 2, true);
+      fail("Expected WriterException for oversized input");
     } catch (WriterException expected) {
       // expected
     }

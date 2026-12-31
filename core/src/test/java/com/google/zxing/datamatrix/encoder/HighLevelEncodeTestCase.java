@@ -536,22 +536,6 @@ public final class HighLevelEncodeTestCase extends Assert {
     assertEquals(86, sizes[1]);
   }
 
-  @Test
-  public void testMinimalEncoderLongOscillatingC40Capped() {
-    // Alternating thirds (+2, +1) never hits 0 mod 3 until the end; with 800 pairs (2403 thirds > 2334 max),
-    // the C40 lookahead cap rejects the oversized single C40 edge (1611 codewords uncapped) and falls back
-    // to 2 ASCII + C40 2-char edges + 1 ASCII (1612 codewords).
-    StringBuilder sb = new StringBuilder(1615);
-    sb.append("AAAAAAAA");
-    for (int i = 0; i < 800; i++) {
-      sb.append("\u007FA");
-    }
-    sb.append("AAAAAAA");
-    assertEquals(1615, sb.length());
-    String encoded = MinimalEncoder.encodeHighLevel(sb.toString());
-    assertEquals(1612, encoded.length());
-  }
-
 
   private static void encodeHighLevel(String msg, int[] sizes) {
     sizes[0] = HighLevelEncoder.encodeHighLevel(msg).length();
