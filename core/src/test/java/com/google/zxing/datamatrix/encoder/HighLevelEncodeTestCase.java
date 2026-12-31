@@ -16,6 +16,7 @@
 
 package com.google.zxing.datamatrix.encoder;
 
+import com.google.zxing.Dimension;
 import junit.framework.ComparisonFailure;
 import org.junit.Assert;
 import org.junit.Test;
@@ -299,7 +300,46 @@ public final class HighLevelEncodeTestCase extends Assert {
   public void testHelloWorld() {
 
     String visualized = encodeHighLevel("Hello World!");
-    assertEquals("73 239 116 130 175 123 148 64 158 233 254 34", visualized);
+    // Unlatches on a triplet boundary before "ld!" instead of padding with Shift 1 before 254 (ISO/IEC 16022 §5.2.5.2)
+    assertEquals("73 239 116 130 175 123 148 64 254 109 101 34", visualized);
+  }
+
+  @Test
+  public void testC40AndTextEODBacktrackingNoDanglingShift() {
+    // 2-value char from rest == 1 landing on rest == 2 must continue backtracking to a triplet boundary
+    assertEquals("230 91 11 91 11 91 11 254 66 66 34 129", encodeHighLevel("AIMAIMAIMAA!"));
+    assertEquals("239 91 11 91 11 91 11 254 98 98 34 129", encodeHighLevel("aimaimaimaa!"));
+    // 3-value extended ASCII char from rest == 2 landing on rest == 2
+    assertEquals("230 91 11 91 11 91 11 254 66 66 235 66", encodeHighLevel("AIMAIMAIMAA\u00C1"));
+    // Landing on rest == 2 with available == 2 after backtracking still has remaining chars, so must not pad Shift 1
+    assertEquals("142 230 91 11 91 11 254 66 66 34", encodeHighLevel("12AIMAIMAA!"));
+    assertEquals("142 230 91 11 91 11 254 66 66 235 66 129", encodeHighLevel("12AIMAIMAA\u00C1"));
+  }
+
+  @Test
+  public void testForceC40BacktrackDoesNotBloatOrFailSymbolSize() {
+    // Backtracking to 0 in encodeMaximal: pre-backtrack length needs 9 codewords, backtracked fits in 8 (14x14)
+    String encoded = HighLevelEncoder.encodeHighLevel("\u00E1\u00E1\u00C1!", SymbolShapeHint.FORCE_NONE,
+        null, null, true);
+    assertEquals(8, encoded.length());
+    String constrained = HighLevelEncoder.encodeHighLevel("\u00E1\u00E1\u00C1!", SymbolShapeHint.FORCE_NONE,
+        null, new Dimension(14, 14), true);
+    assertEquals(8, constrained.length());
+
+    // Backtracking to a non-zero triplet boundary: pre-backtrack needs 15 codewords, backtracked fits in 12 (16x16)
+    encoded = HighLevelEncoder.encodeHighLevel("AAA\u00E1\u00E1\u00C1\u00C1\u00C1!", SymbolShapeHint.FORCE_NONE,
+        null, null, true);
+    assertEquals(12, encoded.length());
+    constrained = HighLevelEncoder.encodeHighLevel("AAA\u00E1\u00E1\u00C1\u00C1\u00C1!", SymbolShapeHint.FORCE_NONE,
+        null, new Dimension(16, 16), true);
+    assertEquals(12, constrained.length());
+
+    // GS1 + FORCE_C40: pre-backtrack needs 4 codewords, backtracked fits in 3 (10x10)
+    encoded = HighLevelEncoder.encodeHighLevel("00!", SymbolShapeHint.FORCE_NONE, null, null, true, true);
+    assertEquals("232 130 34", visualize(encoded));
+    constrained = HighLevelEncoder.encodeHighLevel("00!", SymbolShapeHint.FORCE_NONE,
+        null, new Dimension(10, 10), true, true);
+    assertEquals("232 130 34", visualize(constrained));
   }
 
   @Test
