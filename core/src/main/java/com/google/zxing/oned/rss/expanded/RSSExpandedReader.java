@@ -740,19 +740,6 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     return new DataCharacter(value, checksumPortion);
   }
 
-  private static boolean areValidElementCounts(int[] counts, int maxWidth, boolean noNarrow) {
-    boolean hasNarrow = false;
-    for (int count : counts) {
-      if (count < 1 || count > maxWidth) {
-        return false;
-      }
-      if (count == 1) {
-        hasNarrow = true;
-      }
-    }
-    return !noNarrow || hasNarrow;
-  }
-
   private static boolean isNotA1left(FinderPattern pattern, boolean isOddPattern, boolean leftChar) {
     // A1: pattern.getValue is 0 (A), and it's an oddPattern, and it is a left char
     return !(pattern.getValue() == 0 && isOddPattern && leftChar);

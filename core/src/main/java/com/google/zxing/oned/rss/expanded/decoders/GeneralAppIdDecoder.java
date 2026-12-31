@@ -267,14 +267,8 @@ final class GeneralAppIdDecoder {
       return true;
     }
 
-    if (pos + 8 > this.information.getSize()) {
-      return false;
-    }
-
-    int eightBitValue = extractNumericValueFromBitArray(pos, 8);
-    // Include invalid 253..255 so decodeIsoIec646 throws FormatException instead of silently truncating
-    return eightBitValue >= 232;
-
+    // 8-bit codes 232..255 (including invalid 253..255 so decodeIsoIec646 throws FormatException)
+    return pos + 8 <= this.information.getSize() && sevenBitValue >= 116;
   }
 
   private DecodedChar decodeIsoIec646(int pos) throws FormatException {
@@ -380,13 +374,8 @@ final class GeneralAppIdDecoder {
       return true;
     }
 
-    if (pos + 6 > this.information.getSize()) {
-      return false;
-    }
-
-    int sixBitValue = extractNumericValueFromBitArray(pos, 6);
-    // Include invalid 63 so decodeAlphanumeric throws FormatException instead of silently truncating
-    return sixBitValue >= 32;
+    // 6-bit codes 32..63 (including invalid 63 so decodeAlphanumeric throws FormatException)
+    return pos + 6 <= this.information.getSize() && fiveBitValue >= 16;
   }
 
   private DecodedChar decodeAlphanumeric(int pos) throws FormatException {

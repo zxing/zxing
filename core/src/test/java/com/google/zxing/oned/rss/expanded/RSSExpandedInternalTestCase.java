@@ -176,25 +176,12 @@ public final class RSSExpandedInternalTestCase extends Assert {
     int finderPixels = (totalCharPixels * 15) / 17;
     BitArray row = new BitArray(finderPixels + totalCharPixels + 2);
     int pos = finderPixels;
-    boolean black = true;
     // Right character runs are recorded forward then reversed: even[3], odd[3], ..., even[0], odd[0]
     for (int i = 3; i >= 0; i--) {
-      int evenWidth = evenRuns[i];
-      if (black) {
-        row.setRange(pos, pos + evenWidth);
-      }
-      pos += evenWidth;
-      black = !black;
-      int oddWidth = oddRuns[i];
-      if (black) {
-        row.setRange(pos, pos + oddWidth);
-      }
-      pos += oddWidth;
-      black = !black;
+      row.setRange(pos, pos + evenRuns[i]);
+      pos += evenRuns[i] + oddRuns[i];
     }
-    if (black) {
-      row.set(pos);
-    }
+    row.set(pos);
     FinderPattern finder = new FinderPattern(0, new int[] {0, finderPixels}, 0, finderPixels, 0);
     return reader.decodeDataCharacter(row, finder, true, false);
   }

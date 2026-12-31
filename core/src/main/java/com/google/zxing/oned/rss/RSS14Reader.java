@@ -295,19 +295,6 @@ public final class RSS14Reader extends AbstractRSSReader {
 
   }
 
-  private static boolean areValidElementCounts(int[] counts, int maxWidth, boolean noNarrow) {
-    boolean hasNarrow = false;
-    for (int count : counts) {
-      if (count < 1 || count > maxWidth) {
-        return false;
-      }
-      if (count == 1) {
-        hasNarrow = true;
-      }
-    }
-    return !noNarrow || hasNarrow;
-  }
-
   private int[] findFinderPattern(BitArray row, boolean rightFinderPattern)
       throws NotFoundException {
 

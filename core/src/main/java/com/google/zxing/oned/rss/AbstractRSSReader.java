@@ -119,6 +119,19 @@ public abstract class AbstractRSSReader extends OneDReader {
     array[index]--;
   }
 
+  protected static boolean areValidElementCounts(int[] counts, int maxWidth, boolean noNarrow) {
+    boolean hasNarrow = false;
+    for (int count : counts) {
+      if (count < 1 || count > maxWidth) {
+        return false;
+      }
+      if (count == 1) {
+        hasNarrow = true;
+      }
+    }
+    return !noNarrow || hasNarrow;
+  }
+
   protected static boolean isFinderPattern(int[] counters) {
     int firstTwoSum = counters[0] + counters[1];
     int sum = firstTwoSum + counters[2] + counters[3];
