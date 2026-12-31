@@ -24,10 +24,8 @@ import com.google.zxing.common.ECIStringBuilder;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * <p>Data Matrix Codes can encode text as bits in one of several modes, and can use multiple modes
@@ -115,19 +113,18 @@ final class DecodedBitStreamParser {
       }
     }
     int dataStart = bits.getByteOffset();
-    Set<Integer> fnc1Positions = new HashSet<>();
     int symbologyModifier;
     boolean isECIencoded = false;
     do {
       if (mode == Mode.ASCII_ENCODE) {
-        mode = decodeAsciiSegment(bits, result, resultTrailer, fnc1Positions);
+        mode = decodeAsciiSegment(bits, result, resultTrailer);
       } else {
         switch (mode) {
           case C40_ENCODE:
-            decodeC40Segment(bits, result, fnc1Positions);
+            decodeC40Segment(bits, result);
             break;
           case TEXT_ENCODE:
-            decodeTextSegment(bits, result, fnc1Positions);
+            decodeTextSegment(bits, result);
             break;
           case ANSIX12_ENCODE:
             decodeAnsiX12Segment(bits, result);
@@ -152,13 +149,13 @@ final class DecodedBitStreamParser {
     if (resultTrailer.length() > 0) {
       result.appendCharacters(resultTrailer);
     }
-    boolean hasLeadingFNC1 = fnc1Positions.contains(0);
-    boolean hasGS1FNC1 = hasLeadingFNC1;
+    // ISO/IEC 16022 5.2.4.1 / Table M.1: GS1 FNC1 is in codeword position 1 (5 with Structured Append)
+    boolean hasLeadingFNC1 = bytes.length > dataStart && (bytes[dataStart] & 0xFF) == 232;
     boolean hasIndustryFNC1 = isIndustryFNC1(bytes, dataStart);
     if (isECIencoded) {
       // Examples for this numbers can be found in this documentation of a hardware barcode scanner:
       // https://honeywellaidc.force.com/supportppr/s/article/List-of-barcode-symbology-AIM-Identifiers
-      if (hasGS1FNC1) {
+      if (hasLeadingFNC1) {
         symbologyModifier = 5;
       } else if (hasIndustryFNC1) {
         symbologyModifier = 6;
@@ -166,7 +163,7 @@ final class DecodedBitStreamParser {
         symbologyModifier = 4;
       }
     } else {
-      if (hasGS1FNC1) {
+      if (hasLeadingFNC1) {
         symbologyModifier = 2;
       } else if (hasIndustryFNC1) {
         symbologyModifier = 3;
@@ -213,8 +210,7 @@ final class DecodedBitStreamParser {
    */
   private static Mode decodeAsciiSegment(BitSource bits,
                                          ECIStringBuilder result,
-                                         StringBuilder resultTrailer,
-                                         Set<Integer> fnc1positions) throws FormatException {
+                                         StringBuilder resultTrailer) throws FormatException {
     do {
       int oneByte = bits.readBits(8);
       if (oneByte == 0) {
@@ -237,7 +233,6 @@ final class DecodedBitStreamParser {
           case 231: // Latch to Base 256 encodation
             return Mode.BASE256_ENCODE;
           case 232: // FNC1
-            fnc1positions.add(result.length());
             appendFNC1(result); // translate as ASCII 29
             break;
           case 233: // Structured Append
@@ -288,7 +283,7 @@ final class DecodedBitStreamParser {
   /**
    * See ISO 16022:2006, 5.2.5 and Annex C, Table C.1
    */
-  private static void decodeC40Segment(BitSource bits, ECIStringBuilder result, Set<Integer> fnc1positions)
+  private static void decodeC40Segment(BitSource bits, ECIStringBuilder result)
       throws FormatException {
     // Three C40 values are encoded in a 16-bit value as
     // (1600 * C1) + (40 * C2) + C3 + 1
@@ -352,7 +347,6 @@ final class DecodedBitStreamParser {
             } else {
               switch (cValue) {
                 case 27: // FNC1
-                  fnc1positions.add(result.length());
                   appendFNC1(result); // translate as ASCII 29
                   break;
                 case 30: // Upper Shift
@@ -386,7 +380,7 @@ final class DecodedBitStreamParser {
   /**
    * See ISO 16022:2006, 5.2.6 and Annex C, Table C.2
    */
-  private static void decodeTextSegment(BitSource bits, ECIStringBuilder result, Set<Integer> fnc1positions)
+  private static void decodeTextSegment(BitSource bits, ECIStringBuilder result)
       throws FormatException {
     // Three Text values are encoded in a 16-bit value as
     // (1600 * C1) + (40 * C2) + C3 + 1
@@ -450,7 +444,6 @@ final class DecodedBitStreamParser {
             } else {
               switch (cValue) {
                 case 27: // FNC1
-                  fnc1positions.add(result.length());
                   appendFNC1(result); // translate as ASCII 29
                   break;
                 case 30: // Upper Shift
