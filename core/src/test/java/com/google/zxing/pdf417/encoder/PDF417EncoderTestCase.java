@@ -269,6 +269,21 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test(expected = WriterException.class)
+  public void testEncodeByteRejectsUnmappableChar() throws Exception {
+    PDF417HighLevelEncoder.encodeHighLevel("\u20ac", Compaction.BYTE, StandardCharsets.ISO_8859_1, false);
+  }
+
+  @Test(expected = WriterException.class)
+  public void testEncodeByteRejectsLoneSurrogate() throws Exception {
+    PDF417HighLevelEncoder.encodeHighLevel("a\uD83D", Compaction.BYTE, StandardCharsets.UTF_8, false);
+  }
+
+  @Test(expected = WriterException.class)
+  public void testEncodeAutoECIRejectsLoneSurrogate() throws Exception {
+    PDF417HighLevelEncoder.encodeHighLevel("a\uD83D", Compaction.AUTO, null, true);
+  }
+
+  @Test(expected = WriterException.class)
   public void testEncodeEmptyString() throws Exception {
     PDF417HighLevelEncoder.encodeHighLevel("", Compaction.AUTO, null, false);
   }

@@ -551,7 +551,7 @@ public final class PDF417ScanningDecoder {
         codewordSize <= maxCodewordWidth + CODEWORD_SKEW_SIZE;
   }
 
-  private static DecoderResult decodeCodewords(int[] codewords, int ecLevel, int[] erasures) throws FormatException,
+  static DecoderResult decodeCodewords(int[] codewords, int ecLevel, int[] erasures) throws FormatException,
       ChecksumException {
     if (codewords.length == 0) {
       throw FormatException.getFormatInstance();
@@ -599,17 +599,17 @@ public final class PDF417ScanningDecoder {
     // The first codeword, the Symbol Length Descriptor, shall always encode the total number of data
     // codewords in the symbol, including the Symbol Length Descriptor itself, data codewords and pad
     // codewords, but excluding the number of error correction codewords.
+    int maxDataCodewords = codewords.length - numECCodewords;
+    if (maxDataCodewords < 1) {
+      throw FormatException.getFormatInstance();
+    }
     int numberOfCodewords = codewords[0];
-    if (numberOfCodewords > codewords.length) {
+    if (numberOfCodewords < 0 || numberOfCodewords > maxDataCodewords) {
       throw FormatException.getFormatInstance();
     }
     if (numberOfCodewords == 0) {
-      // Reset to the length of the array - 8 (Allow for at least level 3 Error Correction (8 Error Codewords)
-      if (numECCodewords < codewords.length) {
-        codewords[0] = codewords.length - numECCodewords;
-      } else {
-        throw FormatException.getFormatInstance();
-      }
+      // Reset to the total number of data codewords (excluding error correction codewords)
+      codewords[0] = maxDataCodewords;
     }
   }
 

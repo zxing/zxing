@@ -835,4 +835,24 @@ public class PDF417DecoderTestCase extends Assert {
         17, 17);
     assertEquals("Hello PDF417", decoded.getText());
   }
+
+  @Test(expected = FormatException.class)
+  public void testCodewordCountCannotOverlapECCodewords() throws Exception {
+    // Valid RS codeword at EC level 0 (2 EC codewords) whose SLD=3 overlaps parity codeword 727
+    PDF417ScanningDecoder.decodeCodewords(new int[] {3, 65, 727, 869}, 0, new int[0]);
+  }
+
+  @Test
+  public void testByteCompactionBase900Overflow() throws FormatException {
+    // 2^48 - 1 = [429, 11, 71, 222, 855] is the largest valid 6-byte tuple
+    performDecodeTest(new int[] {7, 924, 429, 11, 71, 222, 855}, "\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff");
+
+    // 2^48 = [429, 11, 71, 222, 856] overflows 6 bytes and must throw FormatException
+    try {
+      DecodedBitStreamParser.decode(new int[] {7, 924, 429, 11, 71, 222, 856}, "0");
+      fail("Expected FormatException");
+    } catch (FormatException expected) {
+      // expected
+    }
+  }
 }
