@@ -31,6 +31,10 @@ import com.google.zxing.common.detector.WhiteRectangleDetector;
  */
 public final class Detector {
 
+  // Valid Data Matrix (ECC 200 and DMRE) symbol dimensions range from 8 to 144 modules
+  private static final int MIN_DIMENSION = 8;
+  private static final int MAX_DIMENSION = 144;
+
   private final BitMatrix image;
   private final WhiteRectangleDetector rectangleDetector;
 
@@ -69,6 +73,11 @@ public final class Detector {
     }
     if ((dimensionRight & 0x01) == 1) {
       dimensionRight += 1;
+    }
+
+    if (dimensionTop < MIN_DIMENSION || dimensionTop > MAX_DIMENSION ||
+        dimensionRight < MIN_DIMENSION || dimensionRight > MAX_DIMENSION) {
+      throw NotFoundException.getNotFoundInstance();
     }
 
     if (4 * dimensionTop < 6 * dimensionRight && 4 * dimensionRight < 6 * dimensionTop) {

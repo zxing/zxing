@@ -296,28 +296,28 @@ public class MinimalECIInput implements ECIInput {
     if (minimalJ < 0) {
       throw new IllegalStateException("Failed to encode \"" + stringToEncode + "\"");
     }
-    List<Integer> intsAL = new ArrayList<>();
+    List<Integer> intsAL = new ArrayList<>(inputLength);
     InputEdge current = edges[inputLength][minimalJ];
     while (current != null) {
       if (current.isFNC1()) {
-        intsAL.add(0, 1000);
+        intsAL.add(1000);
       } else {
         byte[] bytes = current.length == 2
             ? encoderSet.encode(stringToEncode.substring(current.from, current.from + 2), current.encoderIndex)
             : encoderSet.encode(stringToEncode.charAt(current.from), current.encoderIndex);
         for (int i = bytes.length - 1; i >= 0; i--) {
-          intsAL.add(0, (bytes[i] & 0xFF));
+          intsAL.add(bytes[i] & 0xFF);
         }
       }
       int previousEncoderIndex = current.previous == null ? 0 : current.previous.encoderIndex;
       if (previousEncoderIndex != current.encoderIndex) {
-        intsAL.add(0,256 + encoderSet.getECIValue(current.encoderIndex));
+        intsAL.add(256 + encoderSet.getECIValue(current.encoderIndex));
       }
       current = current.previous;
     }
     int[] ints = new int[intsAL.size()];
     for (int i = 0; i < ints.length; i++) {
-      ints[i] = intsAL.get(i);
+      ints[i] = intsAL.get(ints.length - 1 - i);
     }
     return ints;
   }

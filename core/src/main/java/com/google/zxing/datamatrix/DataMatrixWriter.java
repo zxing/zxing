@@ -40,6 +40,10 @@ import java.nio.charset.Charset;
  */
 public final class DataMatrixWriter implements Writer {
 
+  // Largest ECC 200 symbol (144x144) holds 1558 data codewords: at most 2 digits per codeword,
+  // or 1 macro codeword replacing 9 header/trailer characters plus 1557 * 2 digits = 3123 characters.
+  private static final int MAX_INPUT_LENGTH = 3123;
+
   @Override
   public BitMatrix encode(String contents, BarcodeFormat format, int width, int height) {
     return encode(contents, format, width, height, null);
@@ -58,6 +62,12 @@ public final class DataMatrixWriter implements Writer {
 
     if (width < 0 || height < 0) {
       throw new IllegalArgumentException("Requested dimensions can't be negative: " + width + 'x' + height);
+    }
+
+    if (contents.length() > MAX_INPUT_LENGTH) {
+      throw new IllegalArgumentException(
+          "Requested contents should be at most " + MAX_INPUT_LENGTH + " characters long, but got " +
+              contents.length());
     }
 
     // Try to get force shape & min / max size

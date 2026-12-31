@@ -43,6 +43,9 @@ import java.util.Map;
 public final class DataMatrixReader implements Reader {
 
   private static final ResultPoint[] NO_POINTS = new ResultPoint[0];
+  // Valid Data Matrix (ECC 200 and DMRE) symbol dimensions range from 8 to 144 modules
+  private static final int MIN_DIMENSION = 8;
+  private static final int MAX_DIMENSION = 144;
 
   private final Decoder decoder = new Decoder();
 
@@ -117,7 +120,8 @@ public final class DataMatrixReader implements Reader {
 
     int matrixWidth = (right - left + 1) / moduleSize;
     int matrixHeight = (bottom - top + 1) / moduleSize;
-    if (matrixWidth <= 0 || matrixHeight <= 0) {
+    if (matrixWidth < MIN_DIMENSION || matrixWidth > MAX_DIMENSION ||
+        matrixHeight < MIN_DIMENSION || matrixHeight > MAX_DIMENSION) {
       throw NotFoundException.getNotFoundInstance();
     }
 

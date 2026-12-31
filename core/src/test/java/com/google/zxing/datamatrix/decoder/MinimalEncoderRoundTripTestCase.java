@@ -204,6 +204,30 @@ public final class MinimalEncoderRoundTripTestCase extends Assert {
     assertEdifactEnd(MACRO_06 + edifact40 + MACRO_TRAILER, SymbolShapeHint.FORCE_NONE, 32, 32); // 0 left
   }
 
+  @Test
+  public void testMultipleBase256SegmentsAndLargeC40EdgeRoundTrip() throws Exception {
+    // Exercises long (> 249 bytes) + short Base 256 segments with randomization after append + reverse
+    StringBuilder multiB256 = new StringBuilder();
+    for (int i = 0; i < 260; i++) {
+      multiB256.append((char) (0xC0 + (i % 32)));
+    }
+    multiB256.append("ABCDEFGHIJKL");
+    for (int i = 0; i < 20; i++) {
+      multiB256.append((char) (0xE0 + (i % 16)));
+    }
+    assertRoundTrip(multiB256.toString());
+
+    // Exercises a single C40 edge near the 144x144 capacity limit (2328 thirds = 776 C40 words)
+    StringBuilder maxC40 = new StringBuilder(1559);
+    maxC40.append("AAAAA");
+    for (int i = 0; i < 775; i++) {
+      maxC40.append("\u007FA");
+    }
+    maxC40.append("AAAA");
+    String codewords = assertRoundTrip(maxC40.toString(), -1, SymbolShapeHint.FORCE_NONE);
+    assertEquals(1558, codewords.length());
+  }
+
   /**
    * Checks that input encoded entirely in EDIFACT ends with a full triple at {@code dataCodewords}, followed by
    * padding and not by the unlatch character, in a symbol of {@code symbolCodewords} codewords.

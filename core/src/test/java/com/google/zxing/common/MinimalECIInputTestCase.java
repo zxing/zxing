@@ -101,6 +101,33 @@ public final class MinimalECIInputTestCase extends Assert {
     assertEquals(payload, new PDF417Reader().decode(toBitmap(pdf, 1, 0)).getText());
   }
 
+  @Test
+  public void testLargeMultiCharsetOrderPreserved() {
+    // Verify append + reverse preserves exact ECI, multi-byte, surrogate, and FNC1 ordering on large inputs
+    String unit = "A\u03E8\uD83D\uDE00\u001DB";
+    StringBuilder sb = new StringBuilder(unit.length() * 500);
+    for (int i = 0; i < 500; i++) {
+      sb.append(unit);
+    }
+    MinimalECIInput input = new MinimalECIInput(sb.toString(), StandardCharsets.UTF_8, 0x1D);
+    // Leading UTF-8 ECI (26) followed by 500 repetitions of: 'A' (1), U+03E8 (2), U+1F600 (4), FNC1 (1), 'B' (1)
+    assertEquals(1 + 500 * 9, input.length());
+    assertTrue(input.isECI(0));
+    assertEquals(26, input.getECIValue(0));
+    for (int i = 0; i < 500; i++) {
+      int base = 1 + i * 9;
+      assertEquals('A', input.charAt(base));
+      assertEquals(0xCF, input.charAt(base + 1));
+      assertEquals(0xA8, input.charAt(base + 2));
+      assertEquals(0xF0, input.charAt(base + 3));
+      assertEquals(0x9F, input.charAt(base + 4));
+      assertEquals(0x98, input.charAt(base + 5));
+      assertEquals(0x80, input.charAt(base + 6));
+      assertTrue(input.isFNC1(base + 7));
+      assertEquals('B', input.charAt(base + 8));
+    }
+  }
+
   private static BinaryBitmap toBitmap(BitMatrix matrix, int scale, int pad) {
     int width = matrix.getWidth() * scale + 2 * pad;
     int height = matrix.getHeight() * scale + 2 * pad;

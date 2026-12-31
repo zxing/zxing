@@ -17,15 +17,18 @@
 package com.google.zxing.datamatrix;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.Binarizer;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
 import com.google.zxing.Dimension;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.LuminanceSource;
 import com.google.zxing.MultiFormatReader;
+import com.google.zxing.NotFoundException;
 import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.ResultMetadataType;
+import com.google.zxing.common.BitArray;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.datamatrix.encoder.HighLevelEncoder;
@@ -455,6 +458,100 @@ public final class DataMatrixWriterTestCase extends Assert {
     for (String payload : payloads) {
       BitMatrix matrix = new DataMatrixWriter().encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0);
       assertEquals(payload, new DataMatrixReader().decode(toBitmap(matrix)).getText());
+    }
+  }
+
+  @Test
+  public void testMaxInputLengthAcceptedAndOversizedRejected() throws Exception {
+    DataMatrixWriter writer = new DataMatrixWriter();
+    DataMatrixReader reader = new DataMatrixReader();
+    Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+
+    // 3123 chars: Macro 05 (9 chars -> 1 codeword) + 3114 digits (1557 codewords) = 1558 codewords (144x144)
+    StringBuilder macro3123 = new StringBuilder(3123);
+    macro3123.append("[)>\u001E05\u001D");
+    for (int i = 0; i < 3114; i++) {
+      macro3123.append('0');
+    }
+    macro3123.append("\u001E\u0004");
+    assertEquals(3123, macro3123.length());
+
+    for (boolean compact : new boolean[] {false, true}) {
+      Map<EncodeHintType,Object> hints = Collections.singletonMap(EncodeHintType.DATA_MATRIX_COMPACT, compact);
+      BitMatrix matrix = writer.encode(macro3123.toString(), BarcodeFormat.DATA_MATRIX, 0, 0, hints);
+      assertEquals(144, matrix.getWidth());
+      assertEquals(144, matrix.getHeight());
+      assertEquals(macro3123.toString(), reader.decode(toBitmap(matrix), pureHints).getText());
+    }
+
+    // 3124 chars (and huge inputs) cannot fit in any Data Matrix symbol and must fail fast
+    StringBuilder tooBig3124 = new StringBuilder(3124);
+    tooBig3124.append("[)>\u001E05\u001D");
+    for (int i = 0; i < 3115; i++) {
+      tooBig3124.append('0');
+    }
+    tooBig3124.append("\u001E\u0004");
+
+    StringBuilder huge = new StringBuilder(50000);
+    for (int i = 0; i < 50000; i++) {
+      huge.append((i & 1) == 0 ? 'A' : '\u03E8');
+    }
+
+    for (String payload : new String[] {tooBig3124.toString(), huge.toString()}) {
+      for (boolean compact : new boolean[] {false, true}) {
+        Map<EncodeHintType,Object> hints = Collections.singletonMap(EncodeHintType.DATA_MATRIX_COMPACT, compact);
+        try {
+          writer.encode(payload, BarcodeFormat.DATA_MATRIX, 0, 0, hints);
+          fail("Expected IllegalArgumentException for length " + payload.length() + ", compact=" + compact);
+        } catch (IllegalArgumentException expected) {
+          // expected
+        }
+      }
+      try {
+        HighLevelEncoder.encodeHighLevel(payload);
+        fail("Expected IllegalArgumentException from HighLevelEncoder for length " + payload.length());
+      } catch (IllegalArgumentException expected) {
+        // expected
+      }
+    }
+  }
+
+  @Test
+  public void testPureBarcodeRejectsInvalidDimensions() {
+    DataMatrixReader reader = new DataMatrixReader();
+    Map<DecodeHintType,Object> pureHints = Collections.singletonMap(DecodeHintType.PURE_BARCODE, Boolean.TRUE);
+
+    // 6x6 (below minimum 8) and 200x200 (above maximum 144) with 1px module size must fail with NotFoundException
+    // before allocating a sampled BitMatrix (previously reached BitMatrixParser and threw FormatException).
+    for (int dim : new int[] {6, 200}) {
+      BitMatrix matrix = new BitMatrix(dim, dim);
+      matrix.set(0, 0);
+      matrix.set(dim - 1, dim - 1);
+      LuminanceSource source = new PlanarYUVLuminanceSource(new byte[dim * dim], dim, dim, 0, 0, dim, dim, false);
+      Binarizer fixedBinarizer = new Binarizer(source) {
+        @Override
+        public BitArray getBlackRow(int y, BitArray row) {
+          throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public BitMatrix getBlackMatrix() {
+          return matrix;
+        }
+
+        @Override
+        public Binarizer createBinarizer(LuminanceSource s) {
+          throw new UnsupportedOperationException();
+        }
+      };
+      try {
+        reader.decode(new BinaryBitmap(fixedBinarizer), pureHints);
+        fail("Expected NotFoundException for pure barcode dimension " + dim);
+      } catch (NotFoundException expected) {
+        // expected
+      } catch (Exception unexpected) {
+        fail("Expected NotFoundException for dimension " + dim + ", got " + unexpected);
+      }
     }
   }
 
