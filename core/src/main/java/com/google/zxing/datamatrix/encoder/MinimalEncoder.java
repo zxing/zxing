@@ -76,10 +76,6 @@ public final class MinimalEncoder {
   private MinimalEncoder() {
   }
 
-  static boolean isExtendedASCII(char ch, int fnc1) {
-    return ch != fnc1 && ch >= 128 && ch <= 255;
-  }
-
   private static boolean isInC40Shift1Set(char ch) {
     return ch <= 31;
   }
@@ -151,12 +147,14 @@ public final class MinimalEncoder {
                                        Dimension minSize,
                                        Dimension maxSize) {
     int macroId = 0;
-    if (msg.startsWith(HighLevelEncoder.MACRO_05_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
-      macroId = 5;
-      msg = msg.substring(HighLevelEncoder.MACRO_05_HEADER.length(), msg.length() - 2);
-    } else if (msg.startsWith(HighLevelEncoder.MACRO_06_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
-      macroId = 6;
-      msg = msg.substring(HighLevelEncoder.MACRO_06_HEADER.length(), msg.length() - 2);
+    if (fnc1 < 0) {
+      if (msg.startsWith(HighLevelEncoder.MACRO_05_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
+        macroId = 5;
+        msg = msg.substring(HighLevelEncoder.MACRO_05_HEADER.length(), msg.length() - 2);
+      } else if (msg.startsWith(HighLevelEncoder.MACRO_06_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
+        macroId = 6;
+        msg = msg.substring(HighLevelEncoder.MACRO_06_HEADER.length(), msg.length() - 2);
+      }
     }
     return new String(encode(msg, priorityCharset, fnc1, shape, minSize, maxSize, macroId),
         StandardCharsets.ISO_8859_1);
@@ -219,7 +217,7 @@ public final class MinimalEncoder {
         char ci = input.charAt(i);
         if (c40 && HighLevelEncoder.isNativeC40(ci) || !c40 && HighLevelEncoder.isNativeText(ci)) {
           thirdsCount++; //native
-        } else if (!isExtendedASCII(ci, input.getFNC1Character())) {
+        } else if (!HighLevelEncoder.isExtendedASCII(ci)) {
           thirdsCount += 2; //shift
         } else {
           int asciiValue = ci & 0xff;
@@ -581,7 +579,7 @@ public final class MinimalEncoder {
           size++;
           if (input.isECI(fromPosition) ||
               (!input.isFNC1(fromPosition) &&
-               isExtendedASCII(input.charAt(fromPosition), input.getFNC1Character()))) {
+               HighLevelEncoder.isExtendedASCII(input.charAt(fromPosition)))) {
             size++;
           }
           if (previousMode == Mode.C40 ||
@@ -698,7 +696,7 @@ public final class MinimalEncoder {
 
     private boolean isSingleCodewordASCII(int pos) {
       return !input.isECI(pos) &&
-          (input.isFNC1(pos) || !isExtendedASCII(input.charAt(pos), input.getFNC1Character()));
+          (input.isFNC1(pos) || !HighLevelEncoder.isExtendedASCII(input.charAt(pos)));
     }
 
     /** Peeks ahead and returns 1 if the postfix consists of exactly two digits, 2 if the postfix consists of exactly
@@ -838,7 +836,7 @@ public final class MinimalEncoder {
       }
     }
 
-    byte[] getC40Words(boolean c40, int fnc1) {
+    byte[] getC40Words(boolean c40) {
       List<Byte> c40Values = new ArrayList<>();
       for (int i = 0; i < characterLength; i++) {
         if (input.isFNC1(fromPosition + i)) {
@@ -849,7 +847,7 @@ public final class MinimalEncoder {
         char ci = input.charAt(fromPosition + i);
         if (c40 && HighLevelEncoder.isNativeC40(ci) || !c40 && HighLevelEncoder.isNativeText(ci)) {
           c40Values.add((byte) getC40Value(c40, ci, -1));
-        } else if (!isExtendedASCII(ci, fnc1)) {
+        } else if (!HighLevelEncoder.isExtendedASCII(ci)) {
           int shiftValue = getShiftValue(ci, c40, -1);
           c40Values.add((byte) shiftValue); //Shift[123]
           c40Values.add((byte) getC40Value(c40, ci, -1));
@@ -961,7 +959,7 @@ public final class MinimalEncoder {
             return getBytes(241,input.getECIValue(fromPosition) + 1);
           } else if (input.isFNC1(fromPosition)) {
             return getBytes(232);
-          } else if (isExtendedASCII(input.charAt(fromPosition), input.getFNC1Character())) {
+          } else if (HighLevelEncoder.isExtendedASCII(input.charAt(fromPosition))) {
             return getBytes(235,input.charAt(fromPosition) - 127);
           } else if (characterLength == 2) {
             return getBytes((input.charAt(fromPosition) - '0') * 10 + input.charAt(fromPosition + 1) - '0' + 130);
@@ -971,9 +969,9 @@ public final class MinimalEncoder {
         case B256:
           return getBytes(input.charAt(fromPosition));
         case C40:
-          return getC40Words(true, input.getFNC1Character());
+          return getC40Words(true);
         case TEXT:
-          return getC40Words(false, input.getFNC1Character());
+          return getC40Words(false);
         case X12:
           return getX12Words();
         case EDF:
@@ -1023,14 +1021,12 @@ public final class MinimalEncoder {
 
         current = current.previous;
       }
-      if (input.getMacroId() == 5) {
+      if (input.hasFNC1Prefix()) {
+        size += prepend(MinimalEncoder.Edge.getBytes(232), bytesAL);
+      } else if (input.getMacroId() == 5) {
         size += prepend(MinimalEncoder.Edge.getBytes(236), bytesAL);
       } else if (input.getMacroId() == 6) {
         size += prepend(MinimalEncoder.Edge.getBytes(237), bytesAL);
-      }
-
-      if (input.hasFNC1Prefix()) {
-        size += prepend(MinimalEncoder.Edge.getBytes(232), bytesAL);
       }
       for (int i = 0; i < randomizePostfixLength.size(); i++) {
         applyRandomPattern(bytesAL,bytesAL.size() - randomizePostfixLength.get(i), randomizeLengths.get(i));
@@ -1108,9 +1104,9 @@ public final class MinimalEncoder {
       return macroId;
     }
 
-    /** Returns the number of codewords written ahead of the data: a macro and/or a leading FNC1. */
+    /** Returns the number of codewords written ahead of the data: a leading FNC1 or a macro. */
     private int getPrefixLength() {
-      return (macroId == 5 || macroId == 6 ? 1 : 0) + (hasFNC1Prefix() ? 1 : 0);
+      return hasFNC1Prefix() || macroId == 5 || macroId == 6 ? 1 : 0;
     }
 
     /** Whether a FNC1 codeword is written ahead of the data, which makes this a GS1 symbol. */

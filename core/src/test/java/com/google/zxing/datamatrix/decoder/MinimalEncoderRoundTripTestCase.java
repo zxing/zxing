@@ -112,6 +112,46 @@ public final class MinimalEncoderRoundTripTestCase extends Assert {
   }
 
   @Test
+  public void testExtendedAsciiFnc1WithMultiByteEci() throws Exception {
+    // Multi-byte ECI bytes equal to fnc1 (>= 128) must still be treated as extended ASCII, not literal 0..127
+    // UTF-16BE for U+4EC3 is [0x4E, 0xC3], and U+4EF1 is [0x4E, 0xF1]
+    String utf16C3 = MinimalEncoder.encodeHighLevel(
+        "\u4ec3", StandardCharsets.UTF_16BE, 0xC3, SymbolShapeHint.FORCE_NONE);
+    assertEquals("\u001d\u4ec3",
+        DecodedBitStreamParser.decode(utf16C3.getBytes(StandardCharsets.ISO_8859_1)).getText());
+
+    String utf16F1 = MinimalEncoder.encodeHighLevel(
+        "\u4ef1", StandardCharsets.UTF_16BE, 0xF1, SymbolShapeHint.FORCE_NONE);
+    assertEquals("\u001d\u4ef1",
+        DecodedBitStreamParser.decode(utf16F1.getBytes(StandardCharsets.ISO_8859_1)).getText());
+
+    // UTF-8 for U+00E9 ('é') is [0xC3, 0xA9]; C40 context exercises C40/Text extended ASCII encoding too
+    String utf8WithC40AndFnc1 = MinimalEncoder.encodeHighLevel(
+        "ABCDEFGH\u00e9\u00c3IJKLMNOP", StandardCharsets.UTF_8, 0xC3, SymbolShapeHint.FORCE_NONE);
+    assertEquals("\u001dABCDEFGH\u00e9\u001dIJKLMNOP",
+        DecodedBitStreamParser.decode(utf8WithC40AndFnc1.getBytes(StandardCharsets.ISO_8859_1)).getText());
+  }
+
+  @Test
+  public void testGS1WithMacroHeaderDoesNotEmitMacroCodeword() throws Exception {
+    // ISO/IEC 16022 5.2.4.7: Macro 05/06 (236/237) is only valid in codeword position 1, never after leading FNC1
+    for (String header : new String[] {MACRO_05, MACRO_06}) {
+      String payload = header + "\u001d1234" + MACRO_TRAILER;
+      String codewords = assertRoundTrip(payload, 29, SymbolShapeHint.FORCE_NONE);
+      assertEquals(232, codewords.charAt(0));
+      assertNotEquals(236, codewords.charAt(1));
+      assertNotEquals(237, codewords.charAt(1));
+    }
+
+    // fnc1 == 0 is still active (>= 0) and must not emit Macro 05/06 shorthand
+    String zeroFnc1 = MinimalEncoder.encodeHighLevel(
+        MACRO_05 + "1234" + MACRO_TRAILER, null, 0, SymbolShapeHint.FORCE_NONE);
+    assertNotEquals(236, zeroFnc1.charAt(0));
+    assertEquals(MACRO_05 + "1234" + MACRO_TRAILER,
+        DecodedBitStreamParser.decode(zeroFnc1.getBytes(StandardCharsets.ISO_8859_1)).getText());
+  }
+
+  @Test
   public void testLeadingGSNotDuplicatedOnRoundTrip() throws Exception {
     String gs1Payload = "010123456789012810ABC\u001d17260101";
     String firstPass = MinimalEncoder.encodeHighLevel(gs1Payload, null, 29, SymbolShapeHint.FORCE_NONE);
