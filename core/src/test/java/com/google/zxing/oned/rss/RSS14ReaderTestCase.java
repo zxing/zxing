@@ -17,14 +17,21 @@
 package com.google.zxing.oned.rss;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.NotFoundException;
+import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.BitArray;
+import com.google.zxing.common.GlobalHistogramBinarizer;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tests {@link RSS14Reader}.
@@ -96,6 +103,50 @@ public final class RSS14ReaderTestCase extends Assert {
     long check71Value = findSymbolValueWithCheckValue(71);
     assertDecoded(formatGTIN14(check71Value), encodeRSS14Row(check71Value, 8, 1));
     assertRejected(encodeRSS14Row(check71Value, 8, 0));
+  }
+
+  @Test
+  public void testRotatedRetryDoesNotLeakUnrotatedPairs() throws Exception {
+    BitArray fullRow = encodeRSS14Row(1234567890L);
+    int moduleWidth = 2;
+    int quietZone = 10 * moduleWidth;
+    // Left half: 1B guard + 16 (C1) + 15 (left finder) + 15 (C2) = 47 modules.
+    int split = quietZone + 47 * moduleWidth;
+    // Include one black module after C2's trailing space so C2's final run is bounded.
+    int leftEnd = split + moduleWidth;
+
+    int size = fullRow.getSize() + 40;
+    int[] pixels = new int[size * size];
+    Arrays.fill(pixels, 0xFFFFFFFF);
+
+    // Place only the left half horizontally in the top rows.
+    for (int y = 10; y < 30; y++) {
+      for (int x = 0; x < leftEnd; x++) {
+        if (fullRow.get(x)) {
+          pixels[y * size + x] = 0xFF000000;
+        }
+      }
+    }
+
+    // Place only the right half vertically near the right edge so it appears horizontally
+    // after the 90-degree CCW TRY_HARDER rotation.
+    for (int x = size - 30; x < size - 10; x++) {
+      for (int y = split; y < fullRow.getSize(); y++) {
+        if (fullRow.get(y)) {
+          pixels[y * size + x] = 0xFF000000;
+        }
+      }
+    }
+
+    BinaryBitmap bitmap = new BinaryBitmap(
+        new GlobalHistogramBinarizer(new RGBLuminanceSource(size, size, pixels)));
+    Map<DecodeHintType,?> hints = Collections.singletonMap(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+    try {
+      new RSS14Reader().decode(bitmap, hints);
+      fail("Expected NotFoundException when left and right halves have different orientations");
+    } catch (NotFoundException expected) {
+      // expected
+    }
   }
 
   private static void assertDecoded(String expectedText, BitArray row) throws Exception {
