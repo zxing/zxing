@@ -45,8 +45,13 @@ final class GeneralAppIdDecoder {
   }
 
   String decodeAllCodes(StringBuilder buff, int initialPosition) throws NotFoundException, FormatException {
+    return decodeAllCodes(buff, initialPosition, null);
+  }
+
+  String decodeAllCodes(StringBuilder buff, int initialPosition, String initialRemaining)
+      throws NotFoundException, FormatException {
     int currentPosition = initialPosition;
-    String remaining = null;
+    String remaining = initialRemaining;
     do {
       DecodedInformation info = this.decodeGeneralPurposeField(currentPosition, remaining);
       String parsedFields = FieldParser.parseFieldsInGeneralPurpose(info.getNewString());

@@ -55,24 +55,20 @@ final class AI01393xDecoder extends AI01decoder {
     int lastAIdigit =
         this.getGeneralDecoder().extractNumericValueFromBitArray(HEADER_SIZE + GTIN_SIZE, LAST_DIGIT_SIZE);
 
-    buf.append("(393");
-    buf.append(lastAIdigit);
-    buf.append(')');
-
     int firstThreeDigits = this.getGeneralDecoder().extractNumericValueFromBitArray(
         HEADER_SIZE + GTIN_SIZE + LAST_DIGIT_SIZE, FIRST_THREE_DIGITS_SIZE);
+
+    StringBuilder initialRemaining = new StringBuilder(7);
+    initialRemaining.append("393").append(lastAIdigit);
     if (firstThreeDigits / 100 == 0) {
-      buf.append('0');
+      initialRemaining.append('0');
     }
     if (firstThreeDigits / 10 == 0) {
-      buf.append('0');
+      initialRemaining.append('0');
     }
-    buf.append(firstThreeDigits);
+    initialRemaining.append(firstThreeDigits);
 
-    DecodedInformation generalInformation = this.getGeneralDecoder().decodeGeneralPurposeField(
-        HEADER_SIZE + GTIN_SIZE + LAST_DIGIT_SIZE + FIRST_THREE_DIGITS_SIZE, null);
-    buf.append(generalInformation.getNewString());
-
-    return buf.toString();
+    return this.getGeneralDecoder().decodeAllCodes(
+        buf, HEADER_SIZE + GTIN_SIZE + LAST_DIGIT_SIZE + FIRST_THREE_DIGITS_SIZE, initialRemaining.toString());
   }
 }
