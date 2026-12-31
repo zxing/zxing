@@ -134,22 +134,13 @@ final class MinimalEncoder {
       Version[] versions = { getVersion(VersionSize.SMALL),
                              getVersion(VersionSize.MEDIUM),
                              getVersion(VersionSize.LARGE) };
-      ResultList[] results = { encodeSpecificVersion(versions[0]),
-                               encodeSpecificVersion(versions[1]),
-                               encodeSpecificVersion(versions[2]) };
-      int smallestSize = Integer.MAX_VALUE;
-      int smallestResult = -1;
-      for (int i = 0; i < 3; i++) {
-        int size = results[i].getSize();
-        if (Encoder.willFit(size, versions[i], ecLevel) && size < smallestSize) {
-          smallestSize = size;
-          smallestResult = i;
+      for (Version candidate : versions) {
+        ResultList result = encodeSpecificVersion(candidate);
+        if (Encoder.willFit(result.getSize(), candidate, ecLevel)) {
+          return result;
         }
       }
-      if (smallestResult < 0) {
-        throw new WriterException("Data too big for any version");
-      }
-      return results[smallestResult];
+      throw new WriterException("Data too big for any version");
     } else { // compute minimal encoding for a given version
       ResultList result = encodeSpecificVersion(version, true);
       if (!Encoder.willFit(result.getSize(), version, ecLevel)) {
@@ -218,16 +209,17 @@ final class MinimalEncoder {
     }
   }
 
-  void addEdge(Edge[][][] edges, int position, Edge edge) {
+  void addEdge(Edge[][][][] edges, int position, Edge edge) {
     int vertexIndex = position + edge.characterLength;
-    Edge[] modeEdges = edges[vertexIndex][edge.charsetEncoderIndex];
+    int eciState = isGS1 && edge.hasECI ? 1 : 0;
+    Edge[] modeEdges = edges[vertexIndex][eciState][edge.charsetEncoderIndex];
     int modeOrdinal = getCompactedOrdinal(edge.mode);
     if (modeEdges[modeOrdinal] == null || modeEdges[modeOrdinal].cachedTotalSize > edge.cachedTotalSize) {
       modeEdges[modeOrdinal] = edge;
     }
   }
 
-  void addEdges(Version version, Edge[][][] edges, int from, Edge previous) {
+  void addEdges(Version version, Edge[][][][] edges, int from, Edge previous) {
     int inputLength = stringToEncode.length();
     if (from + 1 < inputLength &&
         Character.isHighSurrogate(stringToEncode.charAt(from)) &&
@@ -402,40 +394,38 @@ final class MinimalEncoder {
     // a list of all edges that lead to it that have the same encoding and mode.
     // The lists are created lazily
 
-    // The last dimension in the array below encodes the 4 modes KANJI, ALPHANUMERIC, NUMERIC and BYTE via the
-    // function getCompactedOrdinal(Mode)
-    Edge[][][] edges = new Edge[inputLength + 1][encoders.length()][4];
+    // The dimensions represent: position, whether an ECI has been emitted (tracked for GS1),
+    // charset encoder index, and the 4 modes KANJI, ALPHANUMERIC, NUMERIC and BYTE via getCompactedOrdinal(Mode).
+    int eciStates = isGS1 ? 2 : 1;
+    Edge[][][][] edges = new Edge[inputLength + 1][eciStates][encoders.length()][4];
     addEdges(version, edges, 0, null);
 
-    for (int i = 1; i <= inputLength; i++) {
+    for (int i = 1; i < inputLength; i++) {
+      for (int e = 0; e < eciStates; e++) {
+        for (int j = 0; j < encoders.length(); j++) {
+          for (int k = 0; k < 4; k++) {
+            if (edges[i][e][j][k] != null) {
+              addEdges(version, edges, i, edges[i][e][j][k]);
+            }
+          }
+        }
+      }
+    }
+    Edge minimalEdge = null;
+    for (int e = 0; e < eciStates; e++) {
       for (int j = 0; j < encoders.length(); j++) {
         for (int k = 0; k < 4; k++) {
-          if (edges[i][j][k] != null && i < inputLength) {
-            addEdges(version, edges, i, edges[i][j][k]);
-          }
-        }
-      }
-
-    }
-    int minimalJ = -1;
-    int minimalK = -1;
-    int minimalSize = Integer.MAX_VALUE;
-    for (int j = 0; j < encoders.length(); j++) {
-      for (int k = 0; k < 4; k++) {
-        if (edges[inputLength][j][k] != null) {
-          Edge edge = edges[inputLength][j][k];
-          if (edge.cachedTotalSize < minimalSize) {
-            minimalSize = edge.cachedTotalSize;
-            minimalJ = j;
-            minimalK = k;
+          Edge edge = edges[inputLength][e][j][k];
+          if (edge != null && (minimalEdge == null || edge.cachedTotalSize < minimalEdge.cachedTotalSize)) {
+            minimalEdge = edge;
           }
         }
       }
     }
-    if (minimalJ < 0) {
+    if (minimalEdge == null) {
       throw new WriterException("Internal error: failed to encode \"" + stringToEncode + "\"");
     }
-    return new ResultList(version, edges[inputLength][minimalJ][minimalK], fixedVersion);
+    return new ResultList(version, minimalEdge, fixedVersion);
   }
 
   private final class Edge {
@@ -445,6 +435,7 @@ final class MinimalEncoder {
     private final int characterLength;
     private final Edge previous;
     private final int cachedTotalSize;
+    private final boolean hasECI;
 
     private Edge(Mode mode, int fromPosition, int charsetEncoderIndex, int characterLength, Edge previous,
                  Version version) {
@@ -455,11 +446,12 @@ final class MinimalEncoder {
       this.characterLength = characterLength;
       this.previous = previous;
 
-      int size = previous != null ? previous.cachedTotalSize : 0;
+      int size = previous != null ? previous.cachedTotalSize : (isGS1 ? 4 : 0);
 
       boolean needECI = mode == Mode.BYTE &&
-          (previous == null && this.charsetEncoderIndex != 0) || // at the beginning and charset is not ISO-8859-1
-          (previous != null && this.charsetEncoderIndex != previous.charsetEncoderIndex);
+          ((previous == null && this.charsetEncoderIndex != 0) || // at start and charset is not ISO-8859-1
+          (previous != null && this.charsetEncoderIndex != previous.charsetEncoderIndex));
+      this.hasECI = needECI || (previous != null && previous.hasECI);
 
       if (previous == null || mode != previous.mode || needECI) {
         size += 4 + mode.getCharacterCountBits(version);
@@ -479,6 +471,10 @@ final class MinimalEncoder {
               charsetEncoderIndex).length;
           if (needECI) {
             size += 4 + 8; // the ECI assignment numbers for ISO-8859-x, UTF-8 and UTF-16 are all 8 bit long
+            if (isGS1 && previous != null && !previous.hasECI) {
+              // ResultList prepends a default ISO-8859-1 ECI before FNC1_FIRST_POSITION
+              size += 4 + 8;
+            }
           }
           break;
       }
@@ -505,8 +501,8 @@ final class MinimalEncoder {
         Edge previous = current.previous;
 
         boolean needECI = current.mode == Mode.BYTE &&
-            (previous == null && current.charsetEncoderIndex != 0) || // at the beginning and charset is not ISO-8859-1
-            (previous != null && current.charsetEncoderIndex != previous.charsetEncoderIndex);
+            ((previous == null && current.charsetEncoderIndex != 0) || // at start and charset is not ISO-8859-1
+            (previous != null && current.charsetEncoderIndex != previous.charsetEncoderIndex));
 
         if (needECI) {
           containsECI = true;
