@@ -42,8 +42,12 @@ import java.util.Map;
 public class FinderPatternFinder {
 
   private static final int CENTER_QUORUM = 2;
-  private static final int MAX_FINDER_PATTERN_CANDIDATES = 25;
+  // Below this candidate count, retain unconfirmed centers when < 3 are confirmed (small images)
+  private static final int MAX_UNCONFIRMED_CANDIDATES = 25;
+  // Cap confirmed candidates entering the O(N^3) triangle search
+  private static final int MAX_CONFIRMED_CANDIDATES = 100;
   private static final EstimatedModuleComparator moduleComparator = new EstimatedModuleComparator();
+  protected static final Comparator<FinderPattern> COUNT_COMPARATOR = new CountComparator();
   protected static final int MIN_SKIP = 3; // 1 pixel/module times 3 modules/center
   protected static final int MAX_MODULES = 97; // support up to version 20 for mobile clients
 
@@ -653,12 +657,21 @@ public class FinderPatternFinder {
         confirmedCount++;
       }
     }
-    if (confirmedCount >= 3 || startSize > MAX_FINDER_PATTERN_CANDIDATES) {
+    if (confirmedCount >= 3 || startSize > MAX_UNCONFIRMED_CANDIDATES) {
       for (Iterator<FinderPattern> it = possibleCenters.iterator(); it.hasNext();) {
         if (it.next().getCount() < CENTER_QUORUM) {
           it.remove();
         }
       }
+    }
+
+    if (possibleCenters.size() < 3) {
+      throw NotFoundException.getNotFoundInstance();
+    }
+
+    if (possibleCenters.size() > MAX_CONFIRMED_CANDIDATES) {
+      Collections.sort(possibleCenters, COUNT_COMPARATOR);
+      possibleCenters.subList(MAX_CONFIRMED_CANDIDATES, possibleCenters.size()).clear();
     }
 
     // A more up-to-date version would be "possibleCenters.sort(moduleComparator);"
@@ -672,17 +685,21 @@ public class FinderPatternFinder {
     for (int i = 0; i < possibleCenters.size() - 2; i++) {
       FinderPattern fpi = possibleCenters.get(i);
       float minModuleSize = fpi.getEstimatedModuleSize();
+      float maxAllowedModuleSize = minModuleSize * 1.4f;
 
       for (int j = i + 1; j < possibleCenters.size() - 1; j++) {
         FinderPattern fpj = possibleCenters.get(j);
+        if (fpj.getEstimatedModuleSize() > maxAllowedModuleSize) {
+          // module size is not similar; list is sorted ascending
+          break;
+        }
         double squares0 = squaredDistance(fpi, fpj);
 
         for (int k = j + 1; k < possibleCenters.size(); k++) {
           FinderPattern fpk = possibleCenters.get(k);
-          float maxModuleSize = fpk.getEstimatedModuleSize();
-          if (maxModuleSize > minModuleSize * 1.4f) {
-            // module size is not similar
-            continue;
+          if (fpk.getEstimatedModuleSize() > maxAllowedModuleSize) {
+            // module size is not similar; list is sorted ascending
+            break;
           }
 
           double a = squares0;
@@ -754,6 +771,21 @@ public class FinderPatternFinder {
     @Override
     public int compare(FinderPattern center1, FinderPattern center2) {
       return Float.compare(center1.getEstimatedModuleSize(), center2.getEstimatedModuleSize());
+    }
+  }
+
+  /**
+   * <p>Orders by {@link FinderPattern#getCount()} descending, breaking ties by
+   * {@link FinderPattern#getEstimatedModuleSize()} descending.</p>
+   */
+  private static final class CountComparator implements Comparator<FinderPattern>, Serializable {
+    @Override
+    public int compare(FinderPattern center1, FinderPattern center2) {
+      int countCompare = Integer.compare(center2.getCount(), center1.getCount());
+      if (countCompare != 0) {
+        return countCompare;
+      }
+      return Float.compare(center2.getEstimatedModuleSize(), center1.getEstimatedModuleSize());
     }
   }
 

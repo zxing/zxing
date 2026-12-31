@@ -21,19 +21,31 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.BufferedImageLuminanceSource;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.LuminanceSource;
+import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.ResultMetadataType;
 import com.google.zxing.ResultPoint;
+import com.google.zxing.ResultPointCallback;
 import com.google.zxing.common.AbstractBlackBoxTestCase;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.common.GlobalHistogramBinarizer;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.multi.MultipleBarcodeReader;
+import com.google.zxing.multi.qrcode.detector.MultiFinderPatternFinder;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.detector.FinderPatternInfo;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -132,6 +144,81 @@ public final class MultiQRCodeTestCase extends Assert {
       }
     }
     assertEquals(new HashSet<>(Arrays.asList("A0A1", "B0B1B2", "C0")), texts);
+  }
+
+  @Test
+  public void testMultiFinderPatternResultsBounded() throws Exception {
+    int size = 164;
+    BitMatrix matrix = new BitMatrix(size, size);
+    for (int y = 4; y + 14 < size; y += 16) {
+      for (int x = 4; x + 14 < size; x += 16) {
+        drawFinderPattern(matrix, x, y, 2);
+      }
+    }
+
+    Map<DecodeHintType,?> hints = Collections.singletonMap(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+    FinderPatternInfo[] infos = new MultiFinderPatternFinder(matrix, null).findMulti(hints);
+    assertEquals(256, infos.length);
+  }
+
+  @Test
+  public void testTopCountRetentionDecodesEmbeddedQRCode() throws Exception {
+    String payload = "multi-top-count-retention";
+    BitMatrix qr = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 0, 0);
+    int qrModuleSize = 6;
+    int qrPixelSize = qr.getWidth() * qrModuleSize;
+    int width = 2000;
+    int height = qrPixelSize + 60;
+    BitMatrix matrix = new BitMatrix(width, height);
+
+    // Place > 100 confirmed decoys (moduleSize=2, count=2 under TRY_HARDER) before the QR code
+    for (int x = 4; x + 14 < width; x += 16) {
+      drawFinderPattern(matrix, x, 4, 2);
+    }
+
+    int qrLeft = 16;
+    int qrTop = 30;
+    for (int y = 0; y < qr.getHeight(); y++) {
+      for (int x = 0; x < qr.getWidth(); x++) {
+        if (qr.get(x, y)) {
+          matrix.setRegion(qrLeft + x * qrModuleSize, qrTop + y * qrModuleSize, qrModuleSize, qrModuleSize);
+        }
+      }
+    }
+
+    byte[] pixels = new byte[width * height];
+    Arrays.fill(pixels, (byte) 0xFF);
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        if (matrix.get(x, y)) {
+          pixels[y * width + x] = 0;
+        }
+      }
+    }
+
+    AtomicInteger foundPoints = new AtomicInteger();
+    Map<DecodeHintType,Object> hints = new EnumMap<>(DecodeHintType.class);
+    hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+    hints.put(DecodeHintType.NEED_RESULT_POINT_CALLBACK,
+        (ResultPointCallback) point -> foundPoints.incrementAndGet());
+    LuminanceSource source = new PlanarYUVLuminanceSource(pixels, width, height, 0, 0, width, height, false);
+    BinaryBitmap bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(source));
+    Result[] results = new QRCodeMultiReader().decodeMultiple(bitmap, hints);
+    assertEquals(1, results.length);
+    assertEquals(payload, results[0].getText());
+    assertTrue("Expected > 100 candidates so cap is exercised, got " + foundPoints.get(), foundPoints.get() > 100);
+  }
+
+  private static void drawFinderPattern(BitMatrix matrix, int left, int top, int moduleSize) {
+    for (int my = 0; my < 7; my++) {
+      for (int mx = 0; mx < 7; mx++) {
+        boolean black = my == 0 || my == 6 || mx == 0 || mx == 6 ||
+            (my >= 2 && my <= 4 && mx >= 2 && mx <= 4);
+        if (black) {
+          matrix.setRegion(left + mx * moduleSize, top + my * moduleSize, moduleSize, moduleSize);
+        }
+      }
+    }
   }
 
   private static Result makeSA(String text, int index, int total, int parity, int errorsCorrected, String symId) {

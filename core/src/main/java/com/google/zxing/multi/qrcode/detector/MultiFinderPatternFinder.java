@@ -74,6 +74,12 @@ public final class MultiFinderPatternFinder extends FinderPatternFinder {
    */
   private static final float DIFF_MODSIZE_CUTOFF = 0.5f;
 
+  // Cap confirmed candidates entering the O(N^3) triangle search
+  private static final int MAX_CONFIRMED_CANDIDATES = 100;
+  // Cap returned triangle candidates to bound downstream perspective warp and RS decode work
+  private static final int MAX_RESULTS = 256;
+
+  private static final ModuleSizeComparator MODULE_SIZE_COMPARATOR = new ModuleSizeComparator();
 
   /**
    * A comparator that orders FinderPatterns by their estimated module size.
@@ -117,8 +123,14 @@ public final class MultiFinderPatternFinder extends FinderPatternFinder {
       return new FinderPattern[][] { possibleCenters.toArray(EMPTY_FP_ARRAY) };
     }
 
+    if (size > MAX_CONFIRMED_CANDIDATES) {
+      Collections.sort(possibleCenters, COUNT_COMPARATOR);
+      possibleCenters.subList(MAX_CONFIRMED_CANDIDATES, size).clear();
+      size = MAX_CONFIRMED_CANDIDATES;
+    }
+
     // Sort by estimated module size to speed up the upcoming checks
-    Collections.sort(possibleCenters, new ModuleSizeComparator());
+    Collections.sort(possibleCenters, MODULE_SIZE_COMPARATOR);
 
     /*
      * Now lets start: build a list of tuples of three finder locations that
@@ -208,6 +220,9 @@ public final class MultiFinderPatternFinder extends FinderPatternFinder {
 
           // All tests passed!
           results.add(test);
+          if (results.size() >= MAX_RESULTS) {
+            return results.toArray(EMPTY_FP_2D_ARRAY);
+          }
         }
       }
     }
