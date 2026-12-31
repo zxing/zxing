@@ -161,7 +161,7 @@ public final class DecodeServlet extends HttpServlet {
   static Collection<String> loadBlockedURLSubstrings(URL blockURL) throws IOException {
     Collection<String> result = new ArrayList<>();
     for (String line : Resources.readLines(blockURL, StandardCharsets.UTF_8)) {
-      String trimmed = line.trim();
+      String trimmed = line.trim().toLowerCase(Locale.ROOT);
       if (!trimmed.isEmpty()) {
         result.add(trimmed);
       }
@@ -311,34 +311,7 @@ public final class DecodeServlet extends HttpServlet {
           continue;
         }
 
-        if (responseCode != HttpServletResponse.SC_OK) {
-          log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
-          errorResponse(request, response, "badurl");
-          return;
-        }
-        int contentLength = connection.getHeaderFieldInt(HttpHeaders.CONTENT_LENGTH, -1);
-        if (contentLength == 0) {
-          log.info("Empty content length: " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
-          return;
-        }
-        if (contentLength > MAX_IMAGE_SIZE) {
-          log.info("Too large: " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-          return;
-        }
-        // Assume we'll only handle image/* content types
-        String contentType = connection.getContentType();
-        if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-          log.info("Wrong content type " + contentType + ": " + currentURIString);
-          errorResponse(request, response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
-          return;
-        }
-
-        try (InputStream is = connection.getInputStream()) {
-          log.info("Decoding " + currentURIString);
-          processStream(is, request, response);
-        }
+        processResponse(connection, responseCode, currentURIString, request, response);
         return;
       } catch (IOException ioe) {
         log.info("Error " + ioe + " processing " + currentURIString);
@@ -351,10 +324,50 @@ public final class DecodeServlet extends HttpServlet {
 
   }
 
+  static void processResponse(HttpURLConnection connection,
+                              int responseCode,
+                              String currentURIString,
+                              HttpServletRequest request,
+                              HttpServletResponse response) throws ServletException, IOException {
+    if (responseCode != HttpServletResponse.SC_OK) {
+      log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
+      errorResponse(request, response, "badurl");
+      return;
+    }
+    long contentLength = connection.getContentLengthLong();
+    if (contentLength == 0) {
+      log.info("Empty content length: " + currentURIString);
+      errorResponse(request, response, HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
+      return;
+    }
+    if (contentLength > MAX_IMAGE_SIZE) {
+      log.info("Too large: " + currentURIString);
+      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+      return;
+    }
+    // Assume we'll only handle image/* content types
+    String contentType = connection.getContentType();
+    if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+      log.info("Wrong content type " + contentType + ": " + currentURIString);
+      errorResponse(request, response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
+      return;
+    }
+
+    try (InputStream is = connection.getInputStream()) {
+      log.info("Decoding " + currentURIString);
+      processStream(is, request, response);
+    }
+  }
+
   private boolean isBlockedURL(String uriString) {
-    if (!blockedURLSubstrings.isEmpty()) {
-      for (CharSequence substring : blockedURLSubstrings) {
-        if (uriString.contains(substring)) {
+    return isBlockedURL(uriString, blockedURLSubstrings);
+  }
+
+  static boolean isBlockedURL(String uriString, Collection<String> blockedSubstrings) {
+    if (!blockedSubstrings.isEmpty()) {
+      String lowerURI = uriString.toLowerCase(Locale.ROOT);
+      for (String substring : blockedSubstrings) {
+        if (lowerURI.contains(substring.toLowerCase(Locale.ROOT))) {
           return true;
         }
       }
@@ -561,9 +574,9 @@ public final class DecodeServlet extends HttpServlet {
     }
   }
 
-  private static void processImage(BufferedImage image,
-                                   HttpServletRequest request,
-                                   HttpServletResponse response) throws IOException, ServletException {
+  static void processImage(BufferedImage image,
+                           HttpServletRequest request,
+                           HttpServletResponse response) throws IOException, ServletException {
 
     LuminanceSource source = new BufferedImageLuminanceSource(image);
     BinaryBitmap bitmap = new BinaryBitmap(new GlobalHistogramBinarizer(source));
@@ -621,6 +634,10 @@ public final class DecodeServlet extends HttpServlet {
         }
       }
 
+      if (Thread.currentThread().isInterrupted()) {
+        return;
+      }
+
       if (results.isEmpty()) {
         try {
           throw savedException == null ? NotFoundException.getNotFoundInstance() : savedException;
@@ -636,10 +653,6 @@ public final class DecodeServlet extends HttpServlet {
       // Call out unexpected errors in the log clearly
       log.log(Level.WARNING, "Unexpected exception from library", re);
       throw new ServletException(re);
-    }
-
-    if (Thread.currentThread().isInterrupted()) {
-      return;
     }
 
     String fullParameter = request.getParameter("full");
@@ -668,6 +681,9 @@ public final class DecodeServlet extends HttpServlet {
                                     HttpServletResponse response,
                                     int httpStatus,
                                     String key) throws ServletException, IOException {
+    if (Thread.currentThread().isInterrupted()) {
+      return;
+    }
     Locale locale = request.getLocale();
     if (locale == null) {
       locale = Locale.ENGLISH;

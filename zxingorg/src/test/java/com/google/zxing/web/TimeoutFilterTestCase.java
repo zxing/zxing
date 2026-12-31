@@ -16,6 +16,7 @@
 
 package com.google.zxing.web;
 
+import com.google.common.net.MediaType;
 import org.junit.Assert;
 import org.junit.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -26,10 +27,13 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.GenericServlet;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -107,6 +111,96 @@ public final class TimeoutFilterTestCase extends Assert {
 
     assertNull(workerError.get());
     assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+    assertEquals(MediaType.PLAIN_TEXT_UTF_8.toString(), response.getContentType());
+    assertEquals("Request took too long", response.getContentAsString());
+  }
+
+  @Test
+  public void testTimedOutWorkerCannotMutateRequest() throws Exception {
+    MockFilterConfig config = new MockFilterConfig();
+    config.addInitParameter("timeoutSec", "1");
+    config.addInitParameter("maxConcurrent", "2");
+    Filter filter = new TimeoutFilter();
+    filter.init(config);
+
+    CountDownLatch allowLateAccess = new CountDownLatch(1);
+    CountDownLatch lateAccessDone = new CountDownLatch(1);
+    AtomicReference<Throwable> workerError = new AtomicReference<>();
+    AtomicReference<Object> lateParam = new AtomicReference<>("unset");
+
+    FilterChain chain = new MockFilterChain(new GenericServlet() {
+      @Override
+      public void service(ServletRequest req, ServletResponse res) throws IOException, ServletException {
+        RequestDispatcher preObtained = req.getRequestDispatcher("response.jspx");
+        try {
+          while (allowLateAccess.getCount() > 0) {
+            try {
+              allowLateAccess.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+              // Keep waiting uninterruptibly so late access executes after timeout
+            }
+          }
+        } finally {
+          Thread.interrupted();
+        }
+        try {
+          req.setAttribute("title", "Late Error");
+          req.removeAttribute("existing");
+          lateParam.set(req.getParameter("u"));
+          preObtained.forward(req, res);
+          req.getRequestDispatcher("decoderesult.jspx").forward(req, res);
+        } catch (Throwable t) {
+          workerError.set(t);
+        } finally {
+          lateAccessDone.countDown();
+        }
+      }
+    });
+
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setParameter("u", "http://example.com/qr.png");
+    request.setAttribute("existing", "keep");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, chain);
+    allowLateAccess.countDown();
+    assertTrue(lateAccessDone.await(5, TimeUnit.SECONDS));
+    filter.destroy();
+
+    assertNull(workerError.get());
+    assertNull(request.getAttribute("title"));
+    assertEquals("keep", request.getAttribute("existing"));
+    assertNull(lateParam.get());
+    assertNull(response.getForwardedUrl());
+    assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+  }
+
+  @Test
+  public void testTimeoutResetsBufferAndSetsContentType() throws Exception {
+    MockFilterConfig config = new MockFilterConfig();
+    config.addInitParameter("timeoutSec", "1");
+    config.addInitParameter("maxConcurrent", "2");
+    Filter filter = new TimeoutFilter();
+    filter.init(config);
+
+    FilterChain chain = new MockFilterChain(new GenericServlet() {
+      @Override
+      public void service(ServletRequest req, ServletResponse res) throws IOException {
+        res.setContentType("text/html");
+        res.getOutputStream().write("partial".getBytes(StandardCharsets.UTF_8));
+        try {
+          Thread.sleep(2000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    });
+
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(new MockHttpServletRequest(), response, chain);
+    filter.destroy();
+
+    assertEquals(HttpServletResponse.SC_REQUEST_TIMEOUT, response.getStatus());
+    assertEquals(MediaType.PLAIN_TEXT_UTF_8.toString(), response.getContentType());
     assertEquals("Request took too long", response.getContentAsString());
   }
 

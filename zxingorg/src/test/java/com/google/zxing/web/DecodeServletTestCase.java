@@ -22,11 +22,16 @@ import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletConfig;
+import org.springframework.mock.web.MockServletContext;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -82,7 +87,7 @@ public final class DecodeServletTestCase extends Assert {
   public void testLoadBlockedURLSubstringsSkipsBlankLines() throws Exception {
     Path temp = Files.createTempFile("blocklist", ".txt");
     try {
-      Files.write(temp, Arrays.asList("bad.example", "", "   ", "evil.example"), StandardCharsets.UTF_8);
+      Files.write(temp, Arrays.asList("BAD.Example", "", "   ", "evil.example"), StandardCharsets.UTF_8);
       assertEquals(Arrays.asList("bad.example", "evil.example"),
           DecodeServlet.loadBlockedURLSubstrings(temp.toUri().toURL()));
       Files.write(temp, Collections.singletonList("   "), StandardCharsets.UTF_8);
@@ -91,6 +96,115 @@ public final class DecodeServletTestCase extends Assert {
     } finally {
       Files.deleteIfExists(temp);
     }
+  }
+
+  @Test
+  public void testBlockedURLCaseInsensitive() throws Exception {
+    assertTrue(DecodeServlet.isBlockedURL("http://EVIL.EXAMPLE/img.png",
+        Collections.singletonList("evil.example")));
+    assertTrue(DecodeServlet.isBlockedURL("http://evil.example/img.png",
+        Collections.singletonList("EVIL.EXAMPLE")));
+    assertFalse(DecodeServlet.isBlockedURL("http://good.example/img.png",
+        Collections.singletonList("evil.example")));
+
+    Path temp = Files.createTempFile("blocklist", ".txt");
+    try {
+      Files.write(temp, Collections.singletonList("evil.example"), StandardCharsets.UTF_8);
+      URL blocklistURL = temp.toUri().toURL();
+      MockServletContext context = new MockServletContext() {
+        @Override
+        public ClassLoader getClassLoader() {
+          return new ClassLoader(super.getClassLoader()) {
+            @Override
+            public URL getResource(String name) {
+              if ("private/uri-block-substrings.txt".equals(name)) {
+                return blocklistURL;
+              }
+              return super.getResource(name);
+            }
+          };
+        }
+
+        @Override
+        public void log(String message) {
+          // Avoid logging through com.google.zxing.* logger attached to ServletContextLogHandler
+        }
+
+        @Override
+        public void log(String message, Throwable t) {
+          // no-op
+        }
+      };
+      MockServletConfig config = new MockServletConfig(context);
+      config.addInitParameter("maxAccessPerTime", "100");
+      config.addInitParameter("accessTimeSec", "100");
+      config.addInitParameter("maxEntries", "100");
+      DecodeServlet servlet = new DecodeServlet();
+      try {
+        servlet.init(config);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("u", "http://EVIL.EXAMPLE/img.png");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        servlet.doGet(request, response);
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+      } finally {
+        servlet.destroy();
+      }
+    } finally {
+      Files.deleteIfExists(temp);
+    }
+  }
+
+  @Test
+  public void testProcessResponseRejectsHugeContentLength() throws Exception {
+    HttpURLConnection connection = new HttpURLConnection(URI.create("http://example.com/huge.png").toURL()) {
+      @Override
+      public void disconnect() {
+        // no-op
+      }
+
+      @Override
+      public boolean usingProxy() {
+        return false;
+      }
+
+      @Override
+      public void connect() {
+        // no-op
+      }
+
+      @Override
+      public String getHeaderField(String name) {
+        return "content-length".equalsIgnoreCase(name) ? "3000000000" : null;
+      }
+
+      @Override
+      public InputStream getInputStream() {
+        throw new AssertionError("Should reject huge Content-Length before reading stream");
+      }
+    };
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    DecodeServlet.processResponse(
+        connection, HttpServletResponse.SC_OK, "http://example.com/huge.png",
+        new MockHttpServletRequest(), response);
+    assertEquals(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, response.getStatus());
+  }
+
+  @Test
+  public void testProcessImageDoesNotMutateRequestWhenInterrupted() throws Exception {
+    BufferedImage blankImage = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    Thread.currentThread().interrupt();
+    try {
+      DecodeServlet.processImage(blankImage, request, response);
+    } finally {
+      assertTrue(Thread.interrupted());
+    }
+    assertNull(request.getAttribute("title"));
+    assertNull(request.getAttribute("text"));
+    assertNull(response.getForwardedUrl());
+    assertEquals(HttpServletResponse.SC_OK, response.getStatus());
   }
 
   @Test
