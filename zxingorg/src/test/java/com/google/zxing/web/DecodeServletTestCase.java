@@ -27,6 +27,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +37,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Timer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
@@ -179,7 +181,9 @@ public final class DecodeServletTestCase extends Assert {
 
   @Test
   public void testHostAndAddressValidation() throws Exception {
-    assertEquals("localhost", DecodeServlet.normalizeHost("LOCALHOST."));
+    assertEquals("localhost", DecodeServlet.normalizeHost("LOCALHOST"));
+    assertNull(DecodeServlet.normalizeHost("LOCALHOST."));
+    assertNull(DecodeServlet.normalizeHost("example.com."));
     assertEquals("::1", DecodeServlet.normalizeHost("[::1]"));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.0.0.1")));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.1.2.3")));
@@ -191,6 +195,74 @@ public final class DecodeServletTestCase extends Assert {
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("fc00::1")));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("::ffff:127.0.0.1")));
     assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("8.8.8.8")));
+  }
+
+  @Test
+  public void testPortValidationAndNormalizedURI() throws Exception {
+    assertTrue(DecodeServlet.isAllowedPort("http", -1));
+    assertTrue(DecodeServlet.isAllowedPort("http", 80));
+    assertFalse(DecodeServlet.isAllowedPort("http", 443));
+    assertFalse(DecodeServlet.isAllowedPort("http", 8080));
+    assertTrue(DecodeServlet.isAllowedPort("https", -1));
+    assertTrue(DecodeServlet.isAllowedPort("https", 443));
+    assertFalse(DecodeServlet.isAllowedPort("https", 80));
+    assertFalse(DecodeServlet.isAllowedPort("https", 8443));
+
+    URI original = new URI("HTTPS://user@EXAMPLE.COM/my%20qr.png?a=1%262#frag");
+    URI normalized = DecodeServlet.buildNormalizedURI("https", "example.com", -1, original);
+    assertEquals("https://example.com/my%20qr.png?a=1%262", normalized.toString());
+    assertEquals("example.com", normalized.toURL().getHost());
+
+    URI ipv6 = new URI("http://[2001:4860:4860::8888]:80/qr.png");
+    URI normalizedIPv6 = DecodeServlet.buildNormalizedURI("http", "2001:4860:4860::8888", 80, ipv6);
+    assertEquals("http://[2001:4860:4860::8888]:80/qr.png", normalizedIPv6.toString());
+  }
+
+  @Test
+  public void testDoGetRejectsTrailingDotAndDisallowedPort() throws Exception {
+    DecodeServlet servlet = new DecodeServlet();
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    servlet.init(config);
+    try {
+      for (String uri : Arrays.asList(
+          "http://example.com./qr.png",
+          "http://example.com:8080/qr.png",
+          "http://example.com:443/qr.png",
+          "https://example.com:80/qr.png")) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("u", uri);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        servlet.doGet(request, response);
+        assertEquals(uri, HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+      }
+    } finally {
+      servlet.destroy();
+    }
+  }
+
+  @Test
+  public void testResolvedIPRateLimiting() throws Exception {
+    Timer timer = new Timer("testResolvedIPRateLimiting", true);
+    try {
+      DoSTracker tracker = new DoSTracker(timer, "test", 2, 60_000L, 100, null);
+      InetAddress[] sharedIP = {InetAddress.getByName("8.8.8.8")};
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "a.example.com", sharedIP));
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "b.example.com", sharedIP));
+      assertTrue(DecodeServlet.isAnyAddressBanned(tracker, "c.example.com", sharedIP));
+
+      // IP literal already tracked via normalizedHost should not be double-counted
+      InetAddress[] literalIP = {InetAddress.getByName("9.9.9.9")};
+      assertFalse(tracker.isBanned("9.9.9.9"));
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "9.9.9.9", literalIP));
+      assertFalse(tracker.isBanned("9.9.9.9"));
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "9.9.9.9", literalIP));
+      assertTrue(tracker.isBanned("9.9.9.9"));
+    } finally {
+      timer.cancel();
+    }
   }
 
   @Test
