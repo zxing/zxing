@@ -191,6 +191,9 @@ public final class ITFReader extends OneDReader {
         payloadStart += counterDigit;
       }
     }
+    if (payloadStart != payloadEnd) {
+      throw NotFoundException.getNotFoundInstance();
+    }
   }
 
   /**
@@ -360,8 +363,9 @@ public final class ITFReader extends OneDReader {
       if (variance < bestVariance) {
         bestVariance = variance;
         bestMatch = i;
-      } else if (variance == bestVariance) {
-        // if we find a second 'best match' with the same variance, we can not reliably report to have a suitable match
+      } else if (variance == bestVariance && (bestMatch % 10) != (i % 10)) {
+        // if we find a second 'best match' with the same variance for a different digit,
+        // we can not reliably report to have a suitable match
         bestMatch = -1;
       }
     }
