@@ -26,10 +26,16 @@ final class ExpandedRow {
 
   private final List<ExpandedPair> pairs;
   private final int rowNumber;
+  private final boolean startFromEven;
 
   ExpandedRow(List<ExpandedPair> pairs, int rowNumber) {
+    this(pairs, rowNumber, false);
+  }
+
+  ExpandedRow(List<ExpandedPair> pairs, int rowNumber, boolean startFromEven) {
     this.pairs = new ArrayList<>(pairs);
     this.rowNumber = rowNumber;
+    this.startFromEven = startFromEven;
   }
 
   List<ExpandedPair> getPairs() {
@@ -38,6 +44,10 @@ final class ExpandedRow {
 
   int getRowNumber() {
     return this.rowNumber;
+  }
+
+  boolean isStartFromEven() {
+    return this.startFromEven;
   }
 
   boolean isEquivalent(List<ExpandedPair> otherPairs) {
@@ -50,7 +60,7 @@ final class ExpandedRow {
   }
 
   /**
-   * Two rows are equal if they contain the same pairs in the same order.
+   * Two rows are equal if they contain the same pairs in the same order and have the same parity.
    */
   @Override
   public boolean equals(Object o) {
@@ -58,12 +68,12 @@ final class ExpandedRow {
       return false;
     }
     ExpandedRow that = (ExpandedRow) o;
-    return this.pairs.equals(that.pairs);
+    return this.pairs.equals(that.pairs) && this.startFromEven == that.startFromEven;
   }
 
   @Override
   public int hashCode() {
-    return pairs.hashCode();
+    return pairs.hashCode() ^ Boolean.hashCode(startFromEven);
   }
 
 }

@@ -119,6 +119,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
   };
 
   private static final int MAX_PAIRS = 11;
+  private static final int MAX_CHECK_ROWS_STEPS = 2000;
 
   private static final float FINDER_PATTERN_MODULES = 15f;
   private static final float DATA_CHARACTER_MODULES = 17f;
@@ -149,6 +150,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
   public void reset() {
     this.pairs.clear();
     this.rows.clear();
+    this.startFromEven = false;
   }
 
   // Not private for testing
@@ -167,13 +169,12 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       }
     }
 
-    if (checkChecksum() && isValidSequence(this.pairs, true)) {
+    // A complete symbol must start with an odd finder pattern (A1)
+    if (!this.startFromEven && checkChecksum() && isValidSequence(this.pairs, true)) {
       return this.pairs;
     }
 
-    boolean tryStackedDecode = !this.rows.isEmpty();
-    storeRow(rowNumber); // TODO: deal with reversed rows
-    if (tryStackedDecode) {
+    if (storeRow(rowNumber) && this.rows.size() >= 2) {
       // When the image is 180-rotated, then rows are sorted in wrong direction.
       // Try twice with both the directions.
       List<ExpandedPair> ps = checkRows(false);
@@ -189,7 +190,8 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     throw NotFoundException.getNotFoundInstance();
   }
 
-  private List<ExpandedPair> checkRows(boolean reverse) {
+  // Not private for testing
+  List<ExpandedPair> checkRows(boolean reverse) {
     // Limit number of rows we are checking
     // We use recursive algorithm with pure complexity and don't want it to take forever
     // Stacked barcode can have up to 11 rows, so 25 seems reasonable enough
@@ -203,12 +205,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       Collections.reverse(this.rows);
     }
 
-    List<ExpandedPair> ps = null;
-    try {
-      ps = checkRows(new ArrayList<>(), 0);
-    } catch (NotFoundException e) {
-      // OK
-    }
+    List<ExpandedPair> ps = checkRows(0, new int[] { MAX_CHECK_ROWS_STEPS });
 
     if (reverse) {
       Collections.reverse(this.rows);
@@ -219,31 +216,37 @@ public final class RSSExpandedReader extends AbstractRSSReader {
 
   // Try to construct a valid rows sequence
   // Recursion is used to implement backtracking
-  private List<ExpandedPair> checkRows(List<ExpandedRow> collectedRows, int currentRow) throws NotFoundException {
+  private List<ExpandedPair> checkRows(int currentRow, int[] remainingSteps) {
     for (int i = currentRow; i < rows.size(); i++) {
+      if (remainingSteps[0] <= 0) {
+        return null;
+      }
+      remainingSteps[0]--;
       ExpandedRow row = rows.get(i);
-      this.pairs.addAll(row.getPairs());
-      int addSize = row.getPairs().size();
+      // Finder patterns alternate odd/even across rows, so row parity must match the current pair count
+      if (row.isStartFromEven() != (this.pairs.size() % 2 != 0)) {
+        continue;
+      }
+      List<ExpandedPair> rowPairs = row.getPairs();
+      this.pairs.addAll(rowPairs);
+      int addSize = rowPairs.size();
 
       if (isValidSequence(this.pairs, false)) {
         if (checkChecksum() && isValidSequence(this.pairs, true)) {
           return this.pairs;
         }
-        collectedRows.add(row);
-        try {
+        if (!this.pairs.get(this.pairs.size() - 1).mustBeLast()) {
           // Recursion: try to add more rows
-          return checkRows(collectedRows, i + 1);
-        } catch (NotFoundException e) {
-          // We failed, try the next candidate
-          collectedRows.remove(collectedRows.size() - 1);
-          this.pairs.subList(this.pairs.size() - addSize, this.pairs.size()).clear();
+          List<ExpandedPair> ps = checkRows(i + 1, remainingSteps);
+          if (ps != null) {
+            return ps;
+          }
         }
-      } else {
-        this.pairs.subList(this.pairs.size() - addSize, this.pairs.size()).clear();
       }
+      this.pairs.subList(this.pairs.size() - addSize, this.pairs.size()).clear();
     }
 
-    throw NotFoundException.getNotFoundInstance();
+    return null;
   }
 
   // Whether the pairs form a valid finder pattern sequence, either complete or a prefix
@@ -304,7 +307,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     return false;
   }
 
-  private void storeRow(int rowNumber) {
+  private boolean storeRow(int rowNumber) {
     // Discard if duplicate above or below; otherwise insert in order by row number.
     int insertPos = 0;
     boolean prevIsSame = false;
@@ -319,7 +322,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       insertPos++;
     }
     if (nextIsSame || prevIsSame) {
-      return;
+      return false;
     }
 
     // When the row was partially decoded (e.g. 2 pairs found instead of 3),
@@ -328,12 +331,13 @@ public final class RSSExpandedReader extends AbstractRSSReader {
 
     // Check whether the row is part of an already detected row
     if (isPartialRow(this.pairs, this.rows)) {
-      return;
+      return false;
     }
 
-    this.rows.add(insertPos, new ExpandedRow(this.pairs, rowNumber));
+    this.rows.add(insertPos, new ExpandedRow(this.pairs, rowNumber, this.startFromEven));
 
     removePartialRows(this.pairs, this.rows);
+    return true;
   }
 
   // Remove all the rows that contains only specified pairs
@@ -426,6 +430,9 @@ public final class RSSExpandedReader extends AbstractRSSReader {
       if (currentRightChar != null) {
         checksum += currentRightChar.getChecksumPortion();
         s++;
+      } else if (i < this.pairs.size() - 1) {
+        // Only the final pair may omit its right character (odd total character count)
+        return false;
       }
     }
 
