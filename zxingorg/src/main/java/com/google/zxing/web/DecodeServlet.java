@@ -427,8 +427,29 @@ public final class DecodeServlet extends HttpServlet {
           b0 >= 240) {
         return false;
       }
-    } else if (bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC) {
-      // fc00::/7 (Unique Local Address)
+    } else if (bytes.length == 16) {
+      int b0 = bytes[0] & 0xFF;
+      int b1 = bytes[1] & 0xFF;
+      // Allow only global unicast (2000::/3), excluding 2002::/16 (6to4)
+      if ((b0 & 0xE0) != 0x20 || (b0 == 0x20 && b1 == 0x02)) {
+        return false;
+      }
+      if (b0 == 0x20 && b1 == 0x01) {
+        int b2 = bytes[2] & 0xFF;
+        int b3 = bytes[3] & 0xFF;
+        int b4 = bytes[4] & 0xFF;
+        int b5 = bytes[5] & 0xFF;
+        // 2001::/32 (Teredo), 2001:db8::/32 (documentation), 2001:2::/48 (benchmarking),
+        // 2001:10::/28 (ORCHID), 2001:20::/28 (ORCHIDv2)
+        if ((b2 == 0x00 && b3 == 0x00) ||
+            (b2 == 0x0D && b3 == 0xB8) ||
+            (b2 == 0x00 && b3 == 0x02 && b4 == 0x00 && b5 == 0x00) ||
+            (b2 == 0x00 && (b3 & 0xF0) == 0x10) ||
+            (b2 == 0x00 && (b3 & 0xF0) == 0x20)) {
+          return false;
+        }
+      }
+    } else {
       return false;
     }
     return true;

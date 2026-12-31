@@ -125,6 +125,31 @@ public final class DecodeServletTestCase extends Assert {
   }
 
   @Test
+  public void testIPv6AddressValidation() throws Exception {
+    // Non-global / embedded-IPv4 prefixes outside 2000::/3
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("64:ff9b::169.254.169.254")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("64:ff9b:1::127.0.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("::ffff:0:127.0.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("::127.0.0.1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("100::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("4000::1")));
+    // Excluded transition and special-use prefixes within 2000::/3
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2002:7f00:1::")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:db8::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:2::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:10::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:1f::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:20::1")));
+    assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:2f::1")));
+    // Legitimate global unicast IPv6 addresses
+    assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:4860:4860::8888")));
+    assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("2606:4700:4700::1111")));
+    assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:2:1::1")));
+    assertTrue(DecodeServlet.isPublicAddress(InetAddress.getByName("2001:30::1")));
+  }
+
+  @Test
   public void testProcessStreamRejectsHugeDimensionsBeforeDecode() throws Exception {
     // Valid PNG header declaring 10000x10000 pixels (100 MP > MAX_PIXELS) with no real pixel payload
     byte[] pngHeader = {
