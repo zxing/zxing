@@ -44,15 +44,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
-import java.net.HttpURLConnection;
 import java.net.InetAddress;
-import java.net.MalformedURLException;
-import java.net.Proxy;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -67,6 +69,7 @@ import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Timer;
+import java.util.TimerTask;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -76,6 +79,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -127,6 +131,8 @@ public final class DecodeServlet extends HttpServlet {
   private static final int DEFAULT_MAX_CONCURRENT =
       Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
   private static final int DEFAULT_TIMEOUT_SEC = 10;
+  private static final long CONNECT_TIMEOUT_MS = 5000L;
+  private static final long MAX_FETCH_MARGIN_MS = 2000L;
   private static final Map<DecodeHintType,Object> HINTS;
   private static final Map<DecodeHintType,Object> HINTS_PURE;
 
@@ -143,6 +149,7 @@ public final class DecodeServlet extends HttpServlet {
   private Timer timer;
   private DoSTracker destHostTracker;
   private ExecutorService executorService;
+  private HttpClient httpClient;
   private int timeoutSec;
 
   @Override
@@ -186,6 +193,22 @@ public final class DecodeServlet extends HttpServlet {
     timeoutSec = timeoutSecParam == null
         ? DEFAULT_TIMEOUT_SEC
         : Integer.parseInt(timeoutSecParam);
+
+    httpClient = HttpClient.newBuilder()
+        .proxy(HttpClient.Builder.NO_PROXY)
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(Duration.ofMillis(Math.min(CONNECT_TIMEOUT_MS, fetchTimeoutMillis())))
+        .build();
+  }
+
+  private long fetchTimeoutMillis() {
+    long timeoutMillis = TimeUnit.SECONDS.toMillis(timeoutSec);
+    if (timeoutMillis <= 1L) {
+      return 1L;
+    }
+    // Keep outbound fetches strictly shorter than executeWithTimeout so decoding/cleanup has headroom
+    long margin = Math.max(1L, Math.min(MAX_FETCH_MARGIN_MS, timeoutMillis / 5L));
+    return timeoutMillis - margin;
   }
 
   static Collection<String> loadBlockedURLSubstrings(URL blockURL) throws IOException {
@@ -274,9 +297,10 @@ public final class DecodeServlet extends HttpServlet {
       }
     }
 
+    long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(fetchTimeoutMillis());
     URI currentURI = imageURI;
     for (int redirects = 0; ; redirects++) {
-      if (Thread.currentThread().isInterrupted()) {
+      if (Thread.currentThread().isInterrupted() || deadlineNanos - System.nanoTime() <= 0L) {
         return null;
       }
       String currentURIString = currentURI.toString();
@@ -304,14 +328,12 @@ public final class DecodeServlet extends HttpServlet {
         return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
-      // Rebuild the URI/URL with normalizedHost so resolveAllowedAddresses and HttpURLConnection
+      // Rebuild the URI with normalizedHost so resolveAllowedAddresses and HttpClient
       // look up the exact same hostname key in the JVM DNS cache.
       URI normalizedURI;
-      URL imageURL;
       try {
         normalizedURI = buildNormalizedURI(protocol, normalizedHost, port, currentURI);
-        imageURL = normalizedURI.toURL();
-      } catch (URISyntaxException | MalformedURLException ignored) {
+      } catch (URISyntaxException ignored) {
         log.info("URI is not a URL: " + currentURIString);
         return DecodeOutcome.error("badurl");
       }
@@ -333,36 +355,46 @@ public final class DecodeServlet extends HttpServlet {
         return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
-      HttpURLConnection connection;
+      long remainingNanos = deadlineNanos - System.nanoTime();
+      if (Thread.currentThread().isInterrupted() || remainingNanos <= 0L) {
+        log.info("Timed out fetching " + currentURIString);
+        return null;
+      }
+
+      HttpRequest httpRequest;
       try {
-        connection = (HttpURLConnection) imageURL.openConnection(Proxy.NO_PROXY);
+        httpRequest = HttpRequest.newBuilder(currentURI)
+            .GET()
+            .timeout(Duration.ofNanos(remainingNanos))
+            .header(HttpHeaders.USER_AGENT, "zxing.org")
+            .build();
       } catch (IllegalArgumentException ignored) {
         log.info("URL could not be opened: " + currentURIString);
         return DecodeOutcome.error("badurl");
       }
 
-      connection.setAllowUserInteraction(false);
-      connection.setInstanceFollowRedirects(false);
-      connection.setReadTimeout(5000);
-      connection.setConnectTimeout(5000);
-      connection.setRequestProperty(HttpHeaders.USER_AGENT, "zxing.org");
-      connection.setRequestProperty(HttpHeaders.CONNECTION, "close");
-
+      HttpResponse<InputStream> httpResponse;
       try {
-        try {
-          connection.connect();
-        } catch (Exception e) {
-          log.info("Error " + e + " connecting to " + currentURIString);
-          return DecodeOutcome.error("badurl");
-        }
+        httpResponse = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+      } catch (HttpTimeoutException e) {
+        log.info("Timed out connecting to " + currentURIString);
+        return null;
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return null;
+      } catch (IOException e) {
+        log.info("Error " + e + " connecting to " + currentURIString);
+        return DecodeOutcome.error("badurl");
+      }
 
-        int responseCode = connection.getResponseCode();
+      try (InputStream body = httpResponse.body()) {
+        int responseCode = httpResponse.statusCode();
         if (isRedirect(responseCode)) {
           if (redirects >= MAX_REDIRECTS) {
             log.info("Too many redirects from " + currentURIString);
             return DecodeOutcome.error("badurl");
           }
-          String location = connection.getHeaderField(HttpHeaders.LOCATION);
+          String location = httpResponse.headers().firstValue(HttpHeaders.LOCATION).orElse(null);
           if (location == null || location.isEmpty()) {
             log.info("Redirect missing Location from " + currentURIString);
             return DecodeOutcome.error("badurl");
@@ -380,8 +412,8 @@ public final class DecodeServlet extends HttpServlet {
           log.info("Unsuccessful return code " + responseCode + " from " + currentURIString);
           return DecodeOutcome.error("badurl");
         }
-        long contentLength = connection.getContentLengthLong();
-        if (contentLength == 0) {
+        long contentLength = parseContentLength(httpResponse);
+        if (contentLength == 0L) {
           log.info("Empty content length: " + currentURIString);
           return DecodeOutcome.error(HttpServletResponse.SC_LENGTH_REQUIRED, "badimage");
         }
@@ -390,24 +422,70 @@ public final class DecodeServlet extends HttpServlet {
           return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
         }
         // Assume we'll only handle image/* content types
-        String contentType = connection.getContentType();
+        String contentType = httpResponse.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse(null);
         if (contentType != null && !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
           log.info("Wrong content type " + contentType + ": " + currentURIString);
           return DecodeOutcome.error(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "badimage");
         }
 
-        try (InputStream is = connection.getInputStream()) {
-          log.info("Decoding " + currentURIString);
-          return processStream(is);
-        }
+        log.info("Decoding " + currentURIString);
+        return processStreamBeforeDeadline(body, deadlineNanos);
       } catch (IOException ioe) {
         log.info("Error " + ioe + " processing " + currentURIString);
         return DecodeOutcome.error("badurl");
-      } finally {
-        connection.disconnect();
       }
     }
 
+  }
+
+  /**
+   * Decodes the stream, but closes it if {@code deadlineNanos} ({@link System#nanoTime()} based) passes first.
+   * HttpRequest.timeout only covers waiting for response headers with {@code ofInputStream()}, so this
+   * is what stops a slow-trickle body from pinning the worker thread.
+   *
+   * @return outcome, or null if the deadline passed or the thread was interrupted
+   */
+  DecodeOutcome processStreamBeforeDeadline(InputStream body, long deadlineNanos) throws ServletException {
+    long remainingNanos = deadlineNanos - System.nanoTime();
+    if (Thread.currentThread().isInterrupted() || remainingNanos <= 0L) {
+      return null;
+    }
+    AtomicBoolean timedOut = new AtomicBoolean();
+    TimerTask abortTask = new TimerTask() {
+      @Override
+      public void run() {
+        timedOut.set(true);
+        try {
+          body.close();
+        } catch (IOException ignored) {
+          // ignored
+        }
+      }
+    };
+    try {
+      timer.schedule(abortTask, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
+    } catch (IllegalStateException ignored) {
+      return null;
+    }
+    try {
+      DecodeOutcome outcome = processStream(body);
+      // Closing the stream mid-read surfaces as a generic bad image; report it as a timeout instead
+      if (Thread.currentThread().isInterrupted() ||
+          (timedOut.get() && outcome != null && "badimage".equals(outcome.getErrorKey()))) {
+        return null;
+      }
+      return outcome;
+    } finally {
+      abortTask.cancel();
+    }
+  }
+
+  private static long parseContentLength(HttpResponse<?> response) {
+    try {
+      return response.headers().firstValueAsLong(HttpHeaders.CONTENT_LENGTH).orElse(-1L);
+    } catch (NumberFormatException ignored) {
+      return -1L;
+    }
   }
 
   private boolean isBlockedURL(String uriString) {

@@ -416,5 +416,41 @@ public final class DecodeServletTestCase extends Assert {
       servlet.destroy();
     }
   }
+  @Test
+  public void testSlowStreamIsAbortedAtDeadline() throws Exception {
+    DecodeServlet servlet = new DecodeServlet();
+    MockServletConfig config = new MockServletConfig();
+    config.addInitParameter("maxAccessPerTime", "100");
+    config.addInitParameter("accessTimeSec", "100");
+    config.addInitParameter("maxEntries", "100");
+    servlet.init(config);
+    // Simulates a slow-trickle response: read() blocks (ignoring interrupts) until the stream is closed
+    CountDownLatch closed = new CountDownLatch(1);
+    InputStream blockingStream = new InputStream() {
+      @Override
+      public int read() throws IOException {
+        try {
+          closed.await();
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        throw new IOException("closed");
+      }
+
+      @Override
+      public void close() {
+        closed.countDown();
+      }
+    };
+    try {
+      long start = System.nanoTime();
+      long deadline = start + TimeUnit.MILLISECONDS.toNanos(300);
+      assertNull(servlet.processStreamBeforeDeadline(blockingStream, deadline));
+      assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 5000);
+      assertEquals(0, closed.getCount());
+    } finally {
+      servlet.destroy();
+    }
+  }
 
 }
