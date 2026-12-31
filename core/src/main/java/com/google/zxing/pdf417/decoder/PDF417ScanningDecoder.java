@@ -590,7 +590,7 @@ public final class PDF417ScanningDecoder {
   /**
    * Verify that all is OK with the codeword array.
    */
-  static void verifyCodewordCount(int[] codewords, int numECCodewords) throws FormatException {
+  private static void verifyCodewordCount(int[] codewords, int numECCodewords) throws FormatException {
     if (codewords.length < 4) {
       // Codeword array size should be at least 4 allowing for
       // Count CW, At least one Data CW, Error Correction CW, Error Correction CW

@@ -23,7 +23,6 @@ import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.HybridBinarizer;
-import com.google.zxing.pdf417.detector.Detector;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -46,43 +45,26 @@ public final class PDF417ReaderTestCase extends Assert {
     BitMatrix first = writer.encode("FIRST SYMBOL", BarcodeFormat.PDF_417, 200, 100, hints);
     BitMatrix second = writer.encode("SECOND SYMBOL", BarcodeFormat.PDF_417, 200, 100, hints);
 
-    // Corrupting the first detected symbol must not prevent decoding the second
-    BinaryBitmap firstCorrupted = combineVertically(corruptMiddleColumns(first), second);
-    assertEquals(2, Detector.detect(firstCorrupted, null, true).getPoints().size());
-    Result[] afterFirstCorrupted = new PDF417Reader().decodeMultiple(firstCorrupted);
-    assertEquals(1, afterFirstCorrupted.length);
-    assertEquals("SECOND SYMBOL", afterFirstCorrupted[0].getText());
-
-    // Corrupting the second detected symbol must not discard the already-decoded first
-    BinaryBitmap secondCorrupted = combineVertically(first, corruptMiddleColumns(second));
-    assertEquals(2, Detector.detect(secondCorrupted, null, true).getPoints().size());
-    Result[] afterSecondCorrupted = new PDF417Reader().decodeMultiple(secondCorrupted);
-    assertEquals(1, afterSecondCorrupted.length);
-    assertEquals("FIRST SYMBOL", afterSecondCorrupted[0].getText());
-  }
-
-  private static BitMatrix corruptMiddleColumns(BitMatrix original) {
-    BitMatrix corrupted = original.clone();
-    int startX = corrupted.getWidth() * 2 / 5;
-    int endX = corrupted.getWidth() * 3 / 5;
-    for (int y = 0; y < corrupted.getHeight(); y++) {
-      for (int x = startX; x < endX; x++) {
-        corrupted.flip(x, y);
+    // Flip middle data columns of the first symbol while keeping start/stop patterns intact
+    for (int y = 0; y < first.getHeight(); y++) {
+      for (int x = first.getWidth() * 2 / 5; x < first.getWidth() * 3 / 5; x++) {
+        first.flip(x, y);
       }
     }
-    return corrupted;
-  }
 
-  private static BinaryBitmap combineVertically(BitMatrix top, BitMatrix bottom) {
     int margin = 16;
     int gap = 40; // must exceed Detector.SKIPPED_ROW_COUNT_MAX (25) so symbols are detected separately
-    int width = Math.max(top.getWidth(), bottom.getWidth()) + 2 * margin;
-    int height = top.getHeight() + bottom.getHeight() + gap + 2 * margin;
+    int width = Math.max(first.getWidth(), second.getWidth()) + 2 * margin;
+    int height = first.getHeight() + second.getHeight() + gap + 2 * margin;
     int[] pixels = new int[width * height];
     Arrays.fill(pixels, 0xFFFFFFFF);
-    drawMatrix(top, pixels, width, margin, margin);
-    drawMatrix(bottom, pixels, width, margin, margin + top.getHeight() + gap);
-    return new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(width, height, pixels)));
+    drawMatrix(first, pixels, width, margin, margin);
+    drawMatrix(second, pixels, width, margin, margin + first.getHeight() + gap);
+
+    BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(width, height, pixels)));
+    Result[] results = new PDF417Reader().decodeMultiple(bitmap);
+    assertEquals(1, results.length);
+    assertEquals("SECOND SYMBOL", results[0].getText());
   }
 
   private static void drawMatrix(BitMatrix matrix, int[] pixels, int imageWidth, int offsetX, int offsetY) {

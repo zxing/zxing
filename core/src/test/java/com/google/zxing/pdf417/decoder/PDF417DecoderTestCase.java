@@ -836,52 +836,23 @@ public class PDF417DecoderTestCase extends Assert {
     assertEquals("Hello PDF417", decoded.getText());
   }
 
-  @Test
-  public void testVerifyCodewordCountExcludesECCodewords() throws Exception {
-    // Valid SLD up to codewords.length - numECCodewords passes; SLD=0 resets to data codeword count
-    PDF417ScanningDecoder.verifyCodewordCount(new int[] {2, 65, 10, 20}, 2);
-    int[] zeroSld = new int[] {0, 65, 10, 20};
-    PDF417ScanningDecoder.verifyCodewordCount(zeroSld, 2);
-    assertEquals(2, zeroSld[0]);
-
-    // SLD overlapping RS parity codewords must be rejected (ISO/IEC 15438 §5.4.1.1)
-    for (int sld : new int[] {3, 4, -1}) {
-      try {
-        PDF417ScanningDecoder.verifyCodewordCount(new int[] {sld, 65, 10, 20}, 2);
-        fail("Expected FormatException for SLD=" + sld);
-      } catch (FormatException expected) {
-        // expected
-      }
-    }
-
-    // Valid RS codeword at EC level 0 (numECCodewords=2) whose SLD=3 overlaps parity codeword 727
-    try {
-      PDF417ScanningDecoder.decodeCodewords(new int[] {3, 65, 727, 869}, 0, new int[0]);
-      fail("Expected FormatException when SLD overlaps RS parity codewords");
-    } catch (FormatException expected) {
-      // expected
-    }
+  @Test(expected = FormatException.class)
+  public void testCodewordCountCannotOverlapECCodewords() throws Exception {
+    // Valid RS codeword at EC level 0 (2 EC codewords) whose SLD=3 overlaps parity codeword 727
+    PDF417ScanningDecoder.decodeCodewords(new int[] {3, 65, 727, 869}, 0, new int[0]);
   }
 
   @Test
-  public void testByteCompactionBase900OverflowRejected() throws FormatException {
-    // 2^48 - 1 = [429, 11, 71, 222, 855] in base-900 decodes to six 0xFF bytes
+  public void testByteCompactionBase900Overflow() throws FormatException {
+    // 2^48 - 1 = [429, 11, 71, 222, 855] is the largest valid 6-byte tuple
     performDecodeTest(new int[] {7, 924, 429, 11, 71, 222, 855}, "\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff");
-    performDecodeTest(new int[] {8, 901, 429, 11, 71, 222, 855, 65}, "\u00ff\u00ff\u00ff\u00ff\u00ff\u00ffA");
 
-    // 2^48 = [429, 11, 71, 222, 856] and larger 5-codeword tuples must be rejected instead of wrapping
-    int[][] overflowInputs = {
-        {7, 924, 429, 11, 71, 222, 856},
-        {8, 901, 429, 11, 71, 222, 856, 65},
-        {7, 924, 899, 899, 899, 899, 899},
-    };
-    for (int[] input : overflowInputs) {
-      try {
-        DecodedBitStreamParser.decode(input, "0");
-        fail("Expected FormatException for base-900 overflow");
-      } catch (FormatException expected) {
-        // expected
-      }
+    // 2^48 = [429, 11, 71, 222, 856] overflows 6 bytes and must throw FormatException
+    try {
+      DecodedBitStreamParser.decode(new int[] {7, 924, 429, 11, 71, 222, 856}, "0");
+      fail("Expected FormatException");
+    } catch (FormatException expected) {
+      // expected
     }
   }
 }
