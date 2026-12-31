@@ -156,10 +156,14 @@ final class DecodedBitStreamParser {
     return getInt(bytes, POSTCODE_2_BYTES);
   }
 
-  private static String getPostCode3(byte[] bytes) {
+  private static String getPostCode3(byte[] bytes) throws FormatException {
     StringBuilder sb = new StringBuilder(POSTCODE_3_BYTES.length);
     for (byte[] p3bytes : POSTCODE_3_BYTES) {
-      sb.append(SETS[0].charAt(getInt(bytes, p3bytes)));
+      char c = SETS[0].charAt(getInt(bytes, p3bytes));
+      if (c >= SHIFTA) {
+        throw FormatException.getFormatInstance();
+      }
+      sb.append(c);
     }
     return sb.toString();
   }
@@ -185,17 +189,24 @@ final class DecodedBitStreamParser {
         case SHIFTC:
         case SHIFTD:
         case SHIFTE:
-          lastset = set;
+          // Only record the latched set when no temporary shift is already active.
+          if (shift < 0) {
+            lastset = set;
+          }
           set = c - SHIFTA;
           shift = 1;
           break;
         case TWOSHIFTA:
-          lastset = set;
+          if (shift < 0) {
+            lastset = set;
+          }
           set = 0;
           shift = 2;
           break;
         case THREESHIFTA:
-          lastset = set;
+          if (shift < 0) {
+            lastset = set;
+          }
           set = 0;
           shift = 3;
           break;
@@ -211,15 +222,24 @@ final class DecodedBitStreamParser {
         case LOCK:
           shift = -1;
           break;
+        case PAD:
+          // PAD is only valid as trailing padding (ISO/IEC 16023 4.6); non-trailing PAD
+          // (including unsupported Structured Append headers) must not leak the sentinel.
+          while (++i < start + len) {
+            if (shift-- == 0) {
+              set = lastset;
+            }
+            if (SETS[set].charAt(bytes[i]) != PAD) {
+              throw FormatException.getFormatInstance();
+            }
+          }
+          return sb.toString();
         default:
           sb.append(c);
       }
       if (shift-- == 0) {
         set = lastset;
       }
-    }
-    while (sb.length() > 0 && sb.charAt(sb.length() - 1) == PAD) {
-      sb.setLength(sb.length() - 1);
     }
     return sb.toString();
   }
