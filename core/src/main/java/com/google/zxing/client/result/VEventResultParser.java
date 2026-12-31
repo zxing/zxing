@@ -42,11 +42,13 @@ public final class VEventResultParser extends ResultParser {
     vEventText = stripValarms(vEventText);
 
     String summary = matchSingleVCardPrefixedField("SUMMARY", vEventText);
-    String start = matchSingleVCardPrefixedField("DTSTART", vEventText);
+    List<String> startValues = VCardResultParser.matchSingleVCardPrefixedField("DTSTART", vEventText, true, false);
+    String start = firstValue(startValues);
     if (start == null) {
       return null;
     }
-    String end = matchSingleVCardPrefixedField("DTEND", vEventText);
+    List<String> endValues = VCardResultParser.matchSingleVCardPrefixedField("DTEND", vEventText, true, false);
+    String end = firstValue(endValues);
     String duration = matchSingleVCardPrefixedField("DURATION", vEventText);
     String location = matchSingleVCardPrefixedField("LOCATION", vEventText);
     String organizer = stripMailto(matchSingleVCardPrefixedField("ORGANIZER", vEventText));
@@ -84,9 +86,9 @@ public final class VEventResultParser extends ResultParser {
     try {
       return new CalendarParsedResult(summary,
                                       start,
-                                      matchTimeZoneID("DTSTART", vEventText),
+                                      findTimeZoneID(startValues),
                                       end,
-                                      matchTimeZoneID("DTEND", vEventText),
+                                      findTimeZoneID(endValues),
                                       duration,
                                       location,
                                       organizer,
@@ -101,15 +103,18 @@ public final class VEventResultParser extends ResultParser {
 
   private static String matchSingleVCardPrefixedField(CharSequence prefix,
                                                       String rawText) {
-    List<String> values = VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false);
+    return firstValue(VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false));
+  }
+
+  private static String firstValue(List<String> values) {
     return values == null || values.isEmpty() ? null : values.get(0);
   }
 
-  private static String matchTimeZoneID(CharSequence prefix, String rawText) {
-    List<String> values = VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false);
-    if (values != null && !values.isEmpty()) {
+  private static String findTimeZoneID(List<String> values) {
+    if (values != null) {
       // The parameters follow the value
-      for (String parameter : values.subList(1, values.size())) {
+      for (int i = 1; i < values.size(); i++) {
+        String parameter = values.get(i);
         if (parameter.regionMatches(true, 0, "TZID=", 0, 5)) {
           return parameter.substring(5);
         }

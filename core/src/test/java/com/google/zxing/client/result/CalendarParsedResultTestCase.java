@@ -141,6 +141,15 @@ public final class CalendarParsedResultTestCase extends Assert {
                "DURATION:P1D\r\n" +
                "END:VEVENT",
                null, null, null, "20260328T110000Z", "20260329T100000Z");
+        // A local time that was skipped in Berlin is rejected, wherever the device is
+        assertSame(ParsedResultType.TEXT, ResultParser.parseResult(new Result("BEGIN:VEVENT\r\n" +
+            "DTSTART;TZID=Europe/Berlin:20260329T023000\r\n" +
+            "END:VEVENT", null, null, BarcodeFormat.QR_CODE)).getType());
+        // Year 10000 in UTC
+        doTest("BEGIN:VEVENT\r\n" +
+               "DTSTART;TZID=America/New_York:99991231T235959\r\n" +
+               "END:VEVENT",
+               null, null, null, "100000101T045959Z", null);
         // A UTC time and a date have no use for a time zone
         doTest("BEGIN:VEVENT\r\n" +
                "DTSTART;TZID=Europe/Berlin:20260704T180000Z\r\n" +
@@ -165,11 +174,6 @@ public final class CalendarParsedResultTestCase extends Assert {
              "DTSTART;TZID=UTC:20260704T180000\r\n" +
              "END:VEVENT",
              null, null, null, "20260704T180000Z", null);
-      // Year 10000 in UTC, which has no RFC 2445 format: also still local time
-      doTest("BEGIN:VEVENT\r\n" +
-             "DTSTART;TZID=America/New_York:99991231T235959\r\n" +
-             "END:VEVENT",
-             null, null, null, "99991231T145959Z", null);
     } finally {
       TimeZone.setDefault(defaultTimeZone);
     }

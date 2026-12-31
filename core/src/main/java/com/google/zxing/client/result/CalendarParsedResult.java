@@ -90,26 +90,22 @@ public final class CalendarParsedResult extends ParsedResult {
     super(ParsedResultType.CALENDAR);
     this.summary = summary;
 
-    TimeZone startZone = startString.endsWith("Z") ? null : TimeZone.getDefault();
-    String startUTC = localTimeToUTC(startString, startTimeZoneID);
-    if (!startUTC.equals(startString)) {
-      startZone = TimeZone.getTimeZone(startTimeZoneID);
-    }
-
+    TimeZone startZone = resolveTimeZone(startTimeZoneID);
     try {
-      this.start = parseDate(startUTC);
+      this.start = parseDate(startString, startZone);
     } catch (ParseException pe) {
       throw new IllegalArgumentException(pe.toString());
     }
 
     this.startAllDay = startString.length() == 8;
     if (endString == null) {
-      long durationMS = parseDurationMS(durationString, start, startAllDay ? null : startZone);
+      TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : startZone;
+      long durationMS = parseDurationMS(durationString, start, localZone);
       end = durationMS < 0L ? -1L : start + durationMS;
       this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
       try {
-        this.end = parseDate(localTimeToUTC(endString, endTimeZoneID));
+        this.end = parseDate(endString, resolveTimeZone(endTimeZoneID));
       } catch (ParseException pe) {
         throw new IllegalArgumentException(pe.toString());
       }
@@ -218,9 +214,10 @@ public final class CalendarParsedResult extends ParsedResult {
    * or DATE-TIME (e.g. 20081021T123000 for local time, or 20081021T123000Z for UTC).
    *
    * @param when The string to parse
+   * @param timeZone The time zone of a local time
    * @throws ParseException if not able to parse as a date
    */
-  private static long parseDate(String when) throws ParseException {
+  private static long parseDate(String when, TimeZone timeZone) throws ParseException {
     if (!DATE_TIME.matcher(when).matches()) {
       throw new ParseException(when, 0);
     }
@@ -235,37 +232,26 @@ public final class CalendarParsedResult extends ParsedResult {
     if (when.length() == 16 && when.charAt(15) == 'Z') {
       return parseDateTimeString(when.substring(0, 15), "yyyyMMdd'T'HHmmss", TimeZone.getTimeZone("GMT"));
     }
-    return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", TimeZone.getDefault());
+    return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", timeZone);
   }
 
   /**
-   * Converts a local time in a given time zone to UTC, in the same RFC 2445 format.
-   *
-   * @param when the date or date-time to convert
-   * @param timeZoneID ID of the time zone, like "Europe/Vienna", or {@code null}
-   * @return the time in UTC; or the input, if it can't be converted or the time zone is not known or ambiguous
+   * Resolves a time zone ID, falling back to the default time zone if it is {@code null},
+   * ambiguous, or not recognized by {@link TimeZone}.
    */
-  private static String localTimeToUTC(String when, String timeZoneID) {
-    if (timeZoneID == null || when.length() != 15 || !DATE_TIME.matcher(when).matches()) {
-      return when; // A date only, already UTC, or invalid
+  private static TimeZone resolveTimeZone(String timeZoneID) {
+    if (timeZoneID == null) {
+      return TimeZone.getDefault();
     }
     boolean isUTC = "UTC".equals(timeZoneID) || "GMT".equals(timeZoneID);
     if (!isUTC && timeZoneID.length() <= 3) {
-      return when; // An abbreviation like "CST", which means different zones in different countries
+      return TimeZone.getDefault(); // Ambiguous abbreviation like "CST"
     }
     TimeZone timeZone = TimeZone.getTimeZone(timeZoneID);
     if (!isUTC && "GMT".equals(timeZone.getID())) {
-      return when; // GMT is what getTimeZone() returns for an ID that it does not know
+      return TimeZone.getDefault(); // GMT is what getTimeZone() returns for an unknown ID
     }
-    try {
-      long time = parseDateTimeString(when, "yyyyMMdd'T'HHmmss", timeZone);
-      DateFormat format = new SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.ENGLISH);
-      format.setTimeZone(TimeZone.getTimeZone("GMT"));
-      String utc = format.format(time);
-      return DATE_TIME.matcher(utc).matches() ? utc : when; // The end of year 9999 may become year 10000
-    } catch (ParseException ignored) {
-      return when;
-    }
+    return timeZone;
   }
 
   private static String format(boolean allDay, long date) {
