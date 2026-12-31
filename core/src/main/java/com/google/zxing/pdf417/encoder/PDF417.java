@@ -712,14 +712,19 @@ public final class PDF417 {
   protected static int[] determineDimensions(int minCols, int maxCols,
       int minRows, int maxRows,
       int sourceCodeWords, int errorCorrectionCodeWords) throws WriterException {
+    minCols = Math.max(minCols, 1);
+    maxCols = Math.min(maxCols, 30);
+    minRows = Math.max(minRows, PDF417Common.MIN_ROWS_IN_BARCODE);
+    maxRows = Math.min(maxRows, PDF417Common.MAX_ROWS_IN_BARCODE);
+    if (minCols > maxCols || minRows > maxRows) {
+      throw new WriterException("Invalid dimensions: no valid number of columns or rows in range");
+    }
+
     float ratio = 0.0f;
     int[] dimension = null;
     int currentCol = minCols;
 
     for (int cols = minCols; cols <= maxCols; cols++) {
-      if (cols > 30) {
-        break;
-      }
       currentCol = cols;
 
       int rows = calculateNumberOfRows(sourceCodeWords, errorCorrectionCodeWords, cols);
@@ -749,10 +754,9 @@ public final class PDF417 {
     if (dimension == null) {
       int rows = calculateNumberOfRows(sourceCodeWords, errorCorrectionCodeWords, currentCol);
       if (rows < minRows &&
-          minCols <= 30 &&
-          minRows <= PDF417Common.MAX_ROWS_IN_BARCODE &&
-          (long) minCols * minRows <= PDF417Common.MAX_CODEWORDS_IN_BARCODE) {
-        dimension = new int[]{minCols, minRows};
+          (long) currentCol * minRows <= PDF417Common.MAX_CODEWORDS_IN_BARCODE &&
+          (long) currentCol * minRows >= sourceCodeWords + 1 + errorCorrectionCodeWords) {
+        dimension = new int[]{currentCol, minRows};
       }
     }
 

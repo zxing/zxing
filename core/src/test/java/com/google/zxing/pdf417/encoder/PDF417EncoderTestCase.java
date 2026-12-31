@@ -287,6 +287,41 @@ public final class PDF417EncoderTestCase extends Assert {
   }
 
   @Test
+  public void testDimensionsMinimumRowsEnforced() throws Exception {
+    int[] dims = PDF417.determineDimensions(5, 30, 1, 10, 20, 8);
+    assertTrue(dims[1] >= 3);
+    assertTrue(dims[0] * dims[1] >= 29);
+  }
+
+  @Test
+  public void testInvalidDimensionsRejected() {
+    int[][] invalid = {
+        {5, 3, 3, 90},    // minCols > maxCols
+        {5, 30, 1, 2},    // maxRows < 3
+        {1, 30, 10, 5},   // minRows > maxRows
+        {31, 40, 3, 90},  // minCols beyond 30
+        {1, 30, 91, 100}, // minRows beyond 90
+        {1, 30, -5, -1},  // negative rows
+        {-5, -1, 3, 90},  // negative cols
+    };
+    for (int[] d : invalid) {
+      try {
+        PDF417.determineDimensions(d[0], d[1], d[2], d[3], 20, 8);
+        fail("Expected WriterException for dimensions " + java.util.Arrays.toString(d));
+      } catch (WriterException expected) {
+        // expected
+      }
+    }
+  }
+
+  @Test
+  public void testNonPositiveMinimumsClamped() throws Exception {
+    int[] dims = PDF417.determineDimensions(0, 30, 0, 90, 20, 8);
+    assertTrue(dims[0] >= 1);
+    assertTrue(dims[1] >= 3);
+  }
+
+  @Test
   public void testMaxCodewordsAndOversizedDimensionsRejected() throws Exception {
     // Caller-supplied dimensions exceeding 928 codewords must throw WriterException (not AIOOBE)
     try {
@@ -333,6 +368,8 @@ public final class PDF417EncoderTestCase extends Assert {
     assertTrue(dimensions.getMaxCols() >= calculated[0]);
     assertTrue(dimensions.getMinRows() <= calculated[1]);
     assertTrue(dimensions.getMaxRows() >= calculated[1]);
+    assertTrue(calculated[1] >= 3);
+    assertTrue(calculated[0] * calculated[1] >= sourceCodeWords + 1 + errorCorrectionCodeWords);
     assertNotNull(generatePDF417BitMatrix(input, 371, null, dimensions));
   }
 
