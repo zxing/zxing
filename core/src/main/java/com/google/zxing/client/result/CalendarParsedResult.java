@@ -67,24 +67,45 @@ public final class CalendarParsedResult extends ParsedResult {
                               String description,
                               double latitude,
                               double longitude) {
+    this(summary, startString, null, endString, null, durationString, location, organizer, attendees, description,
+        latitude, longitude);
+  }
+
+  /**
+   * @param startTimeZoneID ID of the time zone that the start is given in, like "Europe/Vienna", or {@code null}
+   * @param endTimeZoneID the same for the end
+   */
+  CalendarParsedResult(String summary,
+                       String startString,
+                       String startTimeZoneID,
+                       String endString,
+                       String endTimeZoneID,
+                       String durationString,
+                       String location,
+                       String organizer,
+                       String[] attendees,
+                       String description,
+                       double latitude,
+                       double longitude) {
     super(ParsedResultType.CALENDAR);
     this.summary = summary;
 
+    TimeZone startZone = resolveTimeZone(startTimeZoneID);
     try {
-      this.start = parseDate(startString);
+      this.start = parseDate(startString, startZone);
     } catch (ParseException pe) {
       throw new IllegalArgumentException(pe.toString());
     }
 
     this.startAllDay = startString.length() == 8;
     if (endString == null) {
-      TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : TimeZone.getDefault();
+      TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : startZone;
       long durationMS = parseDurationMS(durationString, start, localZone);
       end = durationMS < 0L ? -1L : start + durationMS;
       this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
       try {
-        this.end = parseDate(endString);
+        this.end = parseDate(endString, resolveTimeZone(endTimeZoneID));
       } catch (ParseException pe) {
         throw new IllegalArgumentException(pe.toString());
       }
@@ -193,9 +214,10 @@ public final class CalendarParsedResult extends ParsedResult {
    * or DATE-TIME (e.g. 20081021T123000 for local time, or 20081021T123000Z for UTC).
    *
    * @param when The string to parse
+   * @param timeZone The time zone of a local time
    * @throws ParseException if not able to parse as a date
    */
-  private static long parseDate(String when) throws ParseException {
+  private static long parseDate(String when, TimeZone timeZone) throws ParseException {
     if (!DATE_TIME.matcher(when).matches()) {
       throw new ParseException(when, 0);
     }
@@ -210,7 +232,26 @@ public final class CalendarParsedResult extends ParsedResult {
     if (when.length() == 16 && when.charAt(15) == 'Z') {
       return parseDateTimeString(when.substring(0, 15), "yyyyMMdd'T'HHmmss", TimeZone.getTimeZone("GMT"));
     }
-    return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", TimeZone.getDefault());
+    return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", timeZone);
+  }
+
+  /**
+   * Resolves a time zone ID, falling back to the default time zone if it is {@code null},
+   * ambiguous, or not recognized by {@link TimeZone}.
+   */
+  private static TimeZone resolveTimeZone(String timeZoneID) {
+    if (timeZoneID == null) {
+      return TimeZone.getDefault();
+    }
+    boolean isUTC = "UTC".equals(timeZoneID) || "GMT".equals(timeZoneID);
+    if (!isUTC && timeZoneID.length() <= 3) {
+      return TimeZone.getDefault(); // Ambiguous abbreviation like "CST"
+    }
+    TimeZone timeZone = TimeZone.getTimeZone(timeZoneID);
+    if (!isUTC && "GMT".equals(timeZone.getID())) {
+      return TimeZone.getDefault(); // GMT is what getTimeZone() returns for an unknown ID
+    }
+    return timeZone;
   }
 
   private static String format(boolean allDay, long date) {
