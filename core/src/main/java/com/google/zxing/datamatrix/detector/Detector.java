@@ -338,12 +338,14 @@ public final class Detector {
   /**
    * Counts the number of black/white transitions between two points, using something like Bresenham's algorithm.
    */
-  private int transitionsBetween(ResultPoint from, ResultPoint to) {
+  int transitionsBetween(ResultPoint from, ResultPoint to) {
     // See QR Code Detector, sizeOfBlackWhiteBlackRun()
-    int fromX = (int) from.getX();
-    int fromY = (int) from.getY();
-    int toX = (int) to.getX();
-    int toY = Math.min(image.getHeight() - 1, (int) to.getY());
+    int maxX = image.getWidth() - 1;
+    int maxY = image.getHeight() - 1;
+    int fromX = Math.max(0, Math.min(maxX, (int) from.getX()));
+    int fromY = Math.max(0, Math.min(maxY, (int) from.getY()));
+    int toX = Math.max(0, Math.min(maxX, (int) to.getX()));
+    int toY = Math.max(0, Math.min(maxY, (int) to.getY()));
 
     boolean steep = Math.abs(toY - fromY) > Math.abs(toX - fromX);
     if (steep) {
