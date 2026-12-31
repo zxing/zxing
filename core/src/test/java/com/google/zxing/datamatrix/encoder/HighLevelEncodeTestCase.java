@@ -260,6 +260,43 @@ public final class HighLevelEncodeTestCase extends Assert {
     assertEndsWith("146 40 190 87", visualized);
   }
 
+  @Test
+  public void testBase256MaxLengthBoundary() {
+    StringBuilder binary1556 = new StringBuilder(1562);
+    for (int i = 0; i < 1556; i++) {
+      binary1556.append('\u00E9');
+    }
+    // 1556 bytes alone fits in the 144x144 symbol (1558 codewords) using 1-byte length 0 (randomized to 44 at pos 2)
+    String encoded1556 = HighLevelEncoder.encodeHighLevel(binary1556.toString());
+    assertEquals(1558, encoded1556.length());
+    assertEquals(231, encoded1556.charAt(0));
+    assertEquals(44, encoded1556.charAt(1));
+
+    // With trailing digits, Base 256 switches back to ASCII at dataCount == 1556 with hasMoreCharacters() == true,
+    // requiring a 2-byte length field (1559 codewords > 1558) and throwing IllegalArgumentException.
+    binary1556.append("000000");
+    try {
+      HighLevelEncoder.encodeHighLevel(binary1556.toString());
+      fail("Expected IllegalArgumentException for message exceeding max Base 256 capacity");
+    } catch (IllegalArgumentException expected) {
+      assertTrue(expected.getMessage().contains("1559"));
+    }
+
+    // Same 2-byte length sizing check below the 1558 ceiling: 278 bytes fits in 64x64 (280 codewords) with length 0,
+    // while 278 bytes + trailing digits requires 281 codewords before encoding the digits.
+    String binary278 = binary1556.substring(0, 278);
+    Dimension max64 = new Dimension(64, 64);
+    String encoded278 = HighLevelEncoder.encodeHighLevel(binary278, SymbolShapeHint.FORCE_NONE, null, max64);
+    assertEquals(280, encoded278.length());
+    assertEquals(44, encoded278.charAt(1));
+    try {
+      HighLevelEncoder.encodeHighLevel(binary278 + "000000", SymbolShapeHint.FORCE_NONE, null, max64);
+      fail("Expected IllegalArgumentException when 2-byte Base 256 length exceeds maxSize");
+    } catch (IllegalArgumentException expected) {
+      assertTrue(expected.getMessage().contains("281"));
+    }
+  }
+
   private static String createBinaryMessage(int len) {
     StringBuilder sb = new StringBuilder();
     sb.append("\u00ABäöüéàá-");

@@ -50,7 +50,9 @@ final class Base256Encoder implements Encoder {
     if (dataCount == 0) {
       return;
     }
-    int lengthFieldSize = 1;
+    // Base 256 uses a 2-byte length field when dataCount > 249 and more characters follow
+    // (otherwise a 1-byte 0 length field can fill the remainder of the symbol).
+    int lengthFieldSize = dataCount > 249 && context.hasMoreCharacters() ? 2 : 1;
     int currentSize = context.getCodewordCount() + dataCount + lengthFieldSize;
     context.updateSymbolInfo(currentSize);
     boolean mustPad = (context.getSymbolInfo().getDataCapacity() - currentSize) > 0;
@@ -61,7 +63,7 @@ final class Base256Encoder implements Encoder {
         buffer.setCharAt(0, (char) ((dataCount / 250) + 249));
         buffer.insert(1, (char) (dataCount % 250));
       } else {
-        throw new IllegalStateException(
+        throw new IllegalArgumentException(
             "Message length not in valid ranges: " + dataCount);
       }
     }
