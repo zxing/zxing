@@ -23,6 +23,7 @@ import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -178,7 +179,8 @@ public abstract class ResultParser {
   private static void appendKeyValue(CharSequence keyValue, Map<String,String> result) {
     String[] keyValueTokens = EQUALS.split(keyValue, 2);
     if (keyValueTokens.length == 2) {
-      String key = keyValueTokens[0];
+      // Field names are case-insensitive in mailto (RFC 6068) and sms (RFC 5724) URIs
+      String key = keyValueTokens[0].toLowerCase(Locale.ENGLISH);
       String value = keyValueTokens[1];
       try {
         value = urlDecode(value);
