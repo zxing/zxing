@@ -377,6 +377,44 @@ public class Code128WriterTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testEncodeWithFunc4BeforeDigits() throws Exception {
+    // Single FNC4 shift before digits must not switch to Code C for the shifted digit
+    encode("\u00f41234", false, "\u00b1234");
+    encode("\u00f41234", true, "\u00b1234");
+    encode("\u00f41234A", false, "\u00b1234A");
+    encode("\u00f41234A", true, "\u00b1234A");
+    encode("\u00f412345", false, "\u00b12345");
+    encode("\u00f412345", true, "\u00b12345");
+    encode("\n\u00f41234\n", false, "\n\u00b1234\n");
+    encode("\n\u00f41234\n", true, "\n\u00b1234\n");
+    // FNC1 does not consume a pending FNC4 shift
+    encode("\u00f4\u00f11234", false, "\u001d\u00b1234");
+    encode("\u00f4\u00f11234", true, "\u001d\u00b1234");
+
+    // Double FNC4 latch, single FNC4 shift-back in upper mode, and double FNC4 unlatch
+    encode("\u00f4\u00f41234", false, "\u00b1\u00b2\u00b3\u00b4");
+    encode("\u00f4\u00f41234", true, "\u00b1\u00b2\u00b3\u00b4");
+    encode("\u00f4\u00f412\u00f43456", false, "\u00b1\u00b23\u00b4\u00b5\u00b6");
+    encode("\u00f4\u00f412\u00f43456", true, "\u00b1\u00b23\u00b4\u00b5\u00b6");
+    encode("\u00f4\u00f41234\u00f4\u00f45678", false, "\u00b1\u00b2\u00b3\u00b45678");
+    encode("\u00f4\u00f41234\u00f4\u00f45678", true, "\u00b1\u00b2\u00b3\u00b45678");
+  }
+
+  @Test
+  public void testCodeADoesNotPrematurelySwitchToCodeC() throws Exception {
+    // 2 digits in Code A should stay in Code A instead of switching to Code C and back
+    testEncode("\n12\n", QUIET_SPACE + START_CODE_A + LF +
+        // "1"            "2"                          check digit 46
+        "10011100110" + "11001110010" + LF + "10111000110" + STOP + QUIET_SPACE);
+
+    for (String input : new String[] {"\n123\n", "\n12345\n"}) {
+      BitMatrix fast = encode(input, false, input);
+      BitMatrix compact = encode(input, true, input);
+      assertEquals(fast.getWidth(), compact.getWidth());
+    }
+  }
+
   private BitMatrix encode(String toEncode, boolean compact, String expectedLoopback) throws Exception {
     Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
     if (compact) {

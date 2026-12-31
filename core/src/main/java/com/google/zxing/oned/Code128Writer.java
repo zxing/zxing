@@ -146,8 +146,37 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
     return forcedCodeSet;
   }
 
+  private static boolean[] computeFnc4Active(CharSequence contents) {
+    int length = contents.length();
+    boolean[] fnc4Active = new boolean[length];
+    boolean upperMode = false;
+    boolean shiftUpperMode = false;
+    for (int i = 0; i < length; i++) {
+      fnc4Active[i] = upperMode || shiftUpperMode;
+      switch (contents.charAt(i)) {
+        case ESCAPE_FNC_1:
+        case ESCAPE_FNC_2:
+        case ESCAPE_FNC_3:
+          break;
+        case ESCAPE_FNC_4:
+          if (shiftUpperMode) {
+            upperMode = !upperMode;
+            shiftUpperMode = false;
+          } else {
+            shiftUpperMode = true;
+          }
+          break;
+        default:
+          shiftUpperMode = false;
+          break;
+      }
+    }
+    return fnc4Active;
+  }
+
   private static boolean[] encodeFast(String contents, int forcedCodeSet) {
     int length = contents.length();
+    boolean[] fnc4Active = forcedCodeSet == -1 ? computeFnc4Active(contents) : null;
 
     Collection<int[]> patterns = new ArrayList<>(); // temporary storage for patterns
     int checkSum = 0;
@@ -159,7 +188,7 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       //Select code to use
       int newCodeSet;
       if (forcedCodeSet == -1) {
-        newCodeSet = chooseCode(contents, position, codeSet);
+        newCodeSet = chooseCode(contents, position, codeSet, fnc4Active);
       } else {
         newCodeSet = forcedCodeSet;
       }
@@ -280,9 +309,9 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
     return result;
   }
 
-  private static CType findCType(CharSequence value, int start) {
+  private static CType findCType(CharSequence value, int start, boolean[] fnc4Active) {
     int last = value.length();
-    if (start >= last) {
+    if (start >= last || fnc4Active[start]) {
       return CType.UNCODABLE;
     }
     char c = value.charAt(start);
@@ -302,8 +331,8 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
     return CType.TWO_DIGITS;
   }
 
-  private static int chooseCode(CharSequence value, int start, int oldCode) {
-    CType lookahead = findCType(value, start);
+  private static int chooseCode(CharSequence value, int start, int oldCode, boolean[] fnc4Active) {
+    CType lookahead = findCType(value, start, fnc4Active);
     if (lookahead == CType.ONE_DIGIT) {
       if (oldCode == CODE_CODE_A) {
         return CODE_CODE_A;
@@ -320,43 +349,40 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       }
       return CODE_CODE_B; // no choice
     }
-    if (oldCode == CODE_CODE_A && lookahead == CType.FNC_1) {
-      return CODE_CODE_A;
-    }
     if (oldCode == CODE_CODE_C) { // can continue in code C
       return CODE_CODE_C;
     }
-    if (oldCode == CODE_CODE_B) {
+    if (oldCode == CODE_CODE_A || oldCode == CODE_CODE_B) {
       if (lookahead == CType.FNC_1) {
-        return CODE_CODE_B; // can continue in code B
+        return oldCode; // can continue in code A or B
       }
       // Seen two consecutive digits, see what follows
-      lookahead = findCType(value, start + 2);
+      lookahead = findCType(value, start + 2, fnc4Active);
       if (lookahead == CType.UNCODABLE || lookahead == CType.ONE_DIGIT) {
-        return CODE_CODE_B; // not worth switching now
+        return oldCode; // not worth switching now
       }
       if (lookahead == CType.FNC_1) { // two digits, then FNC_1...
-        lookahead = findCType(value, start + 3);
+        lookahead = findCType(value, start + 3, fnc4Active);
         if (lookahead == CType.TWO_DIGITS) { // then two more digits, switch
           return CODE_CODE_C;
         } else {
-          return CODE_CODE_B; // otherwise not worth switching
+          return oldCode; // otherwise not worth switching
         }
       }
       // At this point, there are at least 4 consecutive digits.
       // Look ahead to choose whether to switch now or on the next round.
       int index = start + 4;
-      while ((lookahead = findCType(value, index)) == CType.TWO_DIGITS) {
+      while ((lookahead = findCType(value, index, fnc4Active)) == CType.TWO_DIGITS) {
         index += 2;
       }
       if (lookahead == CType.ONE_DIGIT) { // odd number of digits, switch later
-        return CODE_CODE_B;
+        return oldCode;
       }
       return CODE_CODE_C; // even number of digits, switch now
     }
     // Here oldCode == 0, which means we are choosing the initial code
     if (lookahead == CType.FNC_1) { // ignore FNC_1
-      lookahead = findCType(value, start + 1);
+      lookahead = findCType(value, start + 1, fnc4Active);
     }
     if (lookahead == CType.TWO_DIGITS) { // at least two digits, start in code C
       return CODE_CODE_C;
@@ -383,11 +409,13 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
 
     private int[][] memoizedCost;
     private Latch[][] minPath;
+    private boolean[] fnc4Active;
 
     private boolean[] encode(String contents) {
       int length = contents.length();
       memoizedCost = new int[4][length];
       minPath = new Latch[4][length];
+      fnc4Active = computeFnc4Active(contents);
 
       for (int pos = length - 1; pos >= 0; pos--) {
         computeCost(contents, Charset.A, pos);
@@ -464,6 +492,7 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
       }
       memoizedCost = null;
       minPath = null;
+      fnc4Active = null;
       return produceResult(patterns, checkSum[0]);
     }
 
@@ -496,10 +525,11 @@ public final class Code128Writer extends OneDimensionalCodeWriter {
                        c == ESCAPE_FNC_3 ||
                        c == ESCAPE_FNC_4 ||
                        B.indexOf(c) >= 0;
-        case C: return c == ESCAPE_FNC_1 ||
-                       (position + 1 < contents.length() &&
-                        isDigit(c) &&
-                        isDigit(contents.charAt(position + 1)));
+        case C: return !fnc4Active[position] &&
+                       (c == ESCAPE_FNC_1 ||
+                        (position + 1 < contents.length() &&
+                         isDigit(c) &&
+                         isDigit(contents.charAt(position + 1))));
         default: return false;
       }
     }
