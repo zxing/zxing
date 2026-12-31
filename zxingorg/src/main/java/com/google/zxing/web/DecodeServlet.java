@@ -47,6 +47,7 @@ import java.io.Writer;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
+import java.net.Proxy;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -59,10 +60,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.Timer;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -282,28 +285,57 @@ public final class DecodeServlet extends HttpServlet {
         return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
-      URL imageURL;
-      try {
-        imageURL = currentURI.toURL();
-      } catch (MalformedURLException ignored) {
-        log.info("URI is not a URL: " + currentURIString);
-        return DecodeOutcome.error("badurl");
-      }
-
-      String protocol = imageURL.getProtocol();
-      if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+      String scheme = currentURI.getScheme();
+      if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
         log.info("URL protocol was not valid: " + currentURIString);
         return DecodeOutcome.error("badurl");
       }
 
+      String protocol = scheme.toLowerCase(Locale.ROOT);
+      int port = currentURI.getPort();
+      if (!isAllowedPort(protocol, port)) {
+        log.info("Disallowed URL port: " + currentURIString);
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
+      }
+
       String normalizedHost = normalizeHost(currentURI.getHost());
-      if (normalizedHost == null || destHostTracker.isBanned(normalizedHost) || !isAllowedHost(normalizedHost)) {
+      if (normalizedHost == null) {
+        log.info("Disallowed host in URI: " + currentURIString);
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
+      }
+
+      // Rebuild the URI/URL with normalizedHost so resolveAllowedAddresses and HttpURLConnection
+      // look up the exact same hostname key in the JVM DNS cache.
+      URI normalizedURI;
+      URL imageURL;
+      try {
+        normalizedURI = buildNormalizedURI(protocol, normalizedHost, port, currentURI);
+        imageURL = normalizedURI.toURL();
+      } catch (URISyntaxException | MalformedURLException ignored) {
+        log.info("URI is not a URL: " + currentURIString);
+        return DecodeOutcome.error("badurl");
+      }
+
+      String normalizedURIString = normalizedURI.toString();
+      if (!normalizedURIString.equals(currentURIString) && isBlockedURL(normalizedURIString)) {
+        log.info("Disallowed URI " + normalizedURIString);
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
+      }
+      currentURI = normalizedURI;
+      currentURIString = normalizedURIString;
+
+      if (destHostTracker.isBanned(normalizedHost)) {
+        return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
+      }
+
+      InetAddress[] addresses = resolveAllowedAddresses(normalizedHost);
+      if (addresses == null || isAnyAddressBanned(destHostTracker, normalizedHost, addresses)) {
         return DecodeOutcome.error(HttpServletResponse.SC_FORBIDDEN, "badurl");
       }
 
       HttpURLConnection connection;
       try {
-        connection = (HttpURLConnection) imageURL.openConnection();
+        connection = (HttpURLConnection) imageURL.openConnection(Proxy.NO_PROXY);
       } catch (IllegalArgumentException ignored) {
         log.info("URL could not be opened: " + currentURIString);
         return DecodeOutcome.error("badurl");
@@ -402,6 +434,37 @@ public final class DecodeServlet extends HttpServlet {
         status == 308;
   }
 
+  static boolean isAllowedPort(String protocol, int port) {
+    if (port == -1) {
+      return true;
+    }
+    return ("http".equalsIgnoreCase(protocol) && port == 80) ||
+        ("https".equalsIgnoreCase(protocol) && port == 443);
+  }
+
+  static URI buildNormalizedURI(String protocol, String normalizedHost, int port, URI originalURI)
+      throws URISyntaxException {
+    StringBuilder uri = new StringBuilder();
+    uri.append(protocol).append("://");
+    if (normalizedHost.indexOf(':') >= 0) {
+      uri.append('[').append(normalizedHost).append(']');
+    } else {
+      uri.append(normalizedHost);
+    }
+    if (port != -1) {
+      uri.append(':').append(port);
+    }
+    String rawPath = originalURI.getRawPath();
+    if (rawPath != null) {
+      uri.append(rawPath);
+    }
+    String rawQuery = originalURI.getRawQuery();
+    if (rawQuery != null) {
+      uri.append('?').append(rawQuery);
+    }
+    return new URI(uri.toString());
+  }
+
   static String normalizeHost(String host) {
     if (host == null) {
       return null;
@@ -410,32 +473,49 @@ public final class DecodeServlet extends HttpServlet {
     if (normalized.startsWith("[") && normalized.endsWith("]")) {
       normalized = normalized.substring(1, normalized.length() - 1);
     }
-    while (normalized.endsWith(".")) {
-      normalized = normalized.substring(0, normalized.length() - 1);
+    // Reject trailing dots so the host validated in DNS matches what HttpURLConnection resolves
+    if (normalized.isEmpty() || normalized.endsWith(".")) {
+      return null;
     }
-    normalized = normalized.toLowerCase(Locale.ROOT);
-    return normalized.isEmpty() ? null : normalized;
+    return normalized.toLowerCase(Locale.ROOT);
   }
 
-  private static boolean isAllowedHost(String host) {
+  private static InetAddress[] resolveAllowedAddresses(String host) {
     if ("localhost".equals(host) || host.endsWith(".localhost")) {
-      return false;
+      return null;
     }
     InetAddress[] addresses;
     try {
       addresses = InetAddress.getAllByName(host);
     } catch (UnknownHostException e) {
-      return false;
+      return null;
     }
     if (addresses.length == 0) {
-      return false;
+      return null;
     }
     for (InetAddress address : addresses) {
       if (!isPublicAddress(address)) {
-        return false;
+        return null;
       }
     }
-    return true;
+    return addresses;
+  }
+
+  static boolean isAnyAddressBanned(DoSTracker tracker, String normalizedHost, InetAddress[] addresses) {
+    Set<String> seen = addresses.length > 1 ? new HashSet<>(addresses.length) : null;
+    for (InetAddress address : addresses) {
+      String hostAddress = address.getHostAddress();
+      if (hostAddress.equals(normalizedHost)) {
+        continue;
+      }
+      if (seen != null && !seen.add(hostAddress)) {
+        continue;
+      }
+      if (tracker.isBanned(hostAddress)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static boolean isPublicAddress(InetAddress address) {
