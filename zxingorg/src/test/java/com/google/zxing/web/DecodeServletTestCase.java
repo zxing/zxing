@@ -445,7 +445,10 @@ public final class DecodeServletTestCase extends Assert {
     try {
       long start = System.nanoTime();
       long deadline = start + TimeUnit.MILLISECONDS.toNanos(300);
-      assertNull(servlet.processStreamBeforeDeadline(blockingStream, deadline));
+      try (DecodeServlet.DeadlineCloser closer = servlet.closeAtDeadline(blockingStream, deadline)) {
+        assertEquals("badimage", DecodeServlet.processStream(blockingStream).getErrorKey());
+        assertTrue(closer.hasPassed());
+      }
       assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 5000);
       assertEquals(0, closed.getCount());
     } finally {
