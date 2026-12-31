@@ -68,18 +68,23 @@ public final class DoSFilterTestCase extends Assert {
   }
 
   @Test
-  public void testProxy() throws Exception {
+  public void testForwardedForIgnored() throws Exception {
     Filter filter = new DecodeDoSFilter();
     initFilter(filter);
     try {
-      for (int i = 0; i < MAX_ACCESS_PER_TIME; i++) {
-        testRequest(filter, "1.2.3.4", "1.1.1." + i + ", proxy1", HttpServletResponse.SC_OK);
+      // Unbanned attackers spoofing X-Forwarded-For must not ban a victim IP
+      for (int i = 0; i < MAX_ACCESS_PER_TIME + 2; i++) {
+        testRequest(filter, "1.2.3." + i, "9.9.9.9", HttpServletResponse.SC_OK);
       }
-      testRequest(filter, "1.2.3.4", "1.1.1.0", 429);
-      // Already-banned remoteAddr must not ban a victim X-Forwarded-For IP
-      testRequest(filter, "1.2.3.4", "9.9.9.9", 429);
-      testRequest(filter, "5.6.7.8", "9.9.9.9", HttpServletResponse.SC_OK);
-      // Invalid X-Forwarded-For values are ignored rather than stored in the LRU map
+      testRequest(filter, "9.9.9.9", null, HttpServletResponse.SC_OK);
+
+      // Matching remoteAddr and X-Forwarded-For must not be double-counted
+      for (int i = 0; i < MAX_ACCESS_PER_TIME; i++) {
+        testRequest(filter, "5.6.7.8", "5.6.7.8", HttpServletResponse.SC_OK);
+      }
+      testRequest(filter, "5.6.7.8", "5.6.7.8", 429);
+
+      // Invalid X-Forwarded-For values are ignored
       testRequest(filter, "8.8.8.8", "not-an-ip", HttpServletResponse.SC_OK);
     } finally {
       filter.destroy();
@@ -93,9 +98,9 @@ public final class DoSFilterTestCase extends Assert {
     try {
       for (int i = 0; i < MAX_ACCESS_PER_TIME; i++) {
         String addr = (i % 2 == 0) ? "2001:0db8:0000:0000:0000:0000:0000:0001" : "2001:db8::1";
-        testRequest(filter, "10.0.0." + i, addr, HttpServletResponse.SC_OK);
+        testRequest(filter, addr, null, HttpServletResponse.SC_OK);
       }
-      testRequest(filter, "10.0.0.99", "2001:DB8::1", 429);
+      testRequest(filter, "2001:DB8::1", null, 429);
     } finally {
       filter.destroy();
     }

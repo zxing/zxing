@@ -35,6 +35,10 @@ import java.util.concurrent.TimeUnit;
  * A simplistic {@link Filter} that rejects requests from hosts that are sending too many
  * requests in too short a time.
  *
+ * <p>Tracks only {@link HttpServletRequest#getRemoteAddr()} and ignores {@code X-Forwarded-For};
+ * behind a reverse proxy, configure the servlet container (e.g. Tomcat's {@code RemoteIpValve})
+ * to rewrite {@code remoteAddr}.</p>
+ *
  * @author Sean Owen
  */
 public abstract class DoSFilter implements Filter {
@@ -85,24 +89,22 @@ public abstract class DoSFilter implements Filter {
   }
 
   private boolean isBanned(HttpServletRequest request) {
-    // Check remoteAddr first so an already-banned client cannot poison arbitrary
-    // X-Forwarded-For entries or churn the LRU map.
-    if (sourceAddrTracker.isBanned(request.getRemoteAddr())) {
-      return true;
+    return sourceAddrTracker.isBanned(canonicalizeAddress(request.getRemoteAddr()));
+  }
+
+  private static String canonicalizeAddress(String address) {
+    if (address == null) {
+      return null;
     }
-    String remoteHost = request.getHeader("x-forwarded-for");
-    if (remoteHost != null) {
-      int comma = remoteHost.indexOf(',');
-      if (comma >= 0) {
-        remoteHost = remoteHost.substring(0, comma);
-      }
-      remoteHost = remoteHost.trim();
-      if (InetAddresses.isInetAddress(remoteHost)) {
-        String canonicalHost = InetAddresses.toAddrString(InetAddresses.forString(remoteHost));
-        return sourceAddrTracker.isBanned(canonicalHost);
-      }
+    String trimmed = address.trim();
+    if (trimmed.isEmpty()) {
+      return null;
     }
-    return false;
+    // Reject IPv6 zone/scope IDs so InetAddresses.forString cannot throw or query local interfaces.
+    if (trimmed.indexOf('%') < 0 && InetAddresses.isInetAddress(trimmed)) {
+      return InetAddresses.toAddrString(InetAddresses.forString(trimmed));
+    }
+    return trimmed;
   }
 
   @Override
