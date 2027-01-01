@@ -90,7 +90,7 @@ library implemented in Java, with ports to other languages.
   * [Javadoc](https://zxing.github.io/zxing/apidocs/)
   * [Documentation Site](https://zxing.github.io/zxing/)
 
-## Etcetera
+## Etceteras
 
 [![codecov](https://codecov.io/gh/zxing/zxing/branch/master/graph/badge.svg?token=6RrJHvUMDl)](https://codecov.io/gh/zxing/zxing)
 
