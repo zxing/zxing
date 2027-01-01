@@ -150,6 +150,7 @@ public final class VCardResultParser extends ResultParser {
       String lineText = rawText;
       int lineStart = i;
       int lineEnd = contentEnd;
+      boolean headerFolded = false;
       Header header = parseHeader(lineText, lineStart, lineEnd);
       if (header == null && pos < max && isFoldWhitespace(rawText.charAt(pos)) &&
           lineStart < lineEnd && isNameChar(rawText.charAt(lineStart))) {
@@ -196,6 +197,7 @@ public final class VCardResultParser extends ResultParser {
         lineText = folded.toString();
         lineStart = 0;
         lineEnd = lineText.length();
+        headerFolded = true;
         header = parseHeader(lineText, lineStart, lineEnd);
       }
       if (header == null) {
@@ -265,7 +267,7 @@ public final class VCardResultParser extends ResultParser {
           int nextStart = softBreak ? pos : pos + 1;
           int nextNl = rawText.indexOf('\n', nextStart);
           int nextEnd = lineContentEnd(rawText, nextStart, nextNl, max);
-          if (valueBuf == null && (!softBreak || lineText != rawText)) {
+          if (valueBuf == null && (!softBreak || headerFolded)) {
             valueBuf = new StringBuilder();
             valueBuf.append(lineText, header.valueStart, segEnd);
           }
