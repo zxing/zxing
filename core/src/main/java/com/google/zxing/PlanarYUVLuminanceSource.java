@@ -46,6 +46,12 @@ public final class PlanarYUVLuminanceSource extends LuminanceSource {
                                   boolean reverseHorizontal) {
     super(width, height);
 
+    if (dataWidth < 0 || dataHeight < 0) {
+      throw new IllegalArgumentException("Negative dimensions are not allowed: " + dataWidth + 'x' + dataHeight);
+    }
+    if (yuvData == null || yuvData.length < (long) dataWidth * dataHeight) {
+      throw new IllegalArgumentException("YUV data length is less than dataWidth * dataHeight");
+    }
     if (left < 0 || top < 0 || width < 0 || height < 0 ||
         width > dataWidth - left || height > dataHeight - top) {
       throw new IllegalArgumentException("Crop rectangle does not fit within image data.");
@@ -112,6 +118,10 @@ public final class PlanarYUVLuminanceSource extends LuminanceSource {
 
   @Override
   public LuminanceSource crop(int left, int top, int width, int height) {
+    if (left < 0 || top < 0 || width < 0 || height < 0 ||
+        width > getWidth() - left || height > getHeight() - top) {
+      throw new IllegalArgumentException("Crop rectangle does not fit within image data.");
+    }
     return new PlanarYUVLuminanceSource(yuvData,
                                         dataWidth,
                                         dataHeight,

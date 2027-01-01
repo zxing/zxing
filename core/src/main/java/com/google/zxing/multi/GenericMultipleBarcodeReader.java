@@ -98,7 +98,7 @@ public final class GenericMultipleBarcodeReader implements MultipleBarcodeReader
       results.add(translateResultPoints(result, xOffset, yOffset));
     }
     ResultPoint[] resultPoints = result.getResultPoints();
-    if (resultPoints == null || resultPoints.length == 0) {
+    if (resultPoints == null || resultPoints.length == 0 || !image.isCropSupported()) {
       return;
     }
     int width = image.getWidth();
@@ -107,12 +107,17 @@ public final class GenericMultipleBarcodeReader implements MultipleBarcodeReader
     float minY = height;
     float maxX = 0.0f;
     float maxY = 0.0f;
+    boolean hasPoint = false;
     for (ResultPoint point : resultPoints) {
       if (point == null) {
         continue;
       }
       float x = point.getX();
       float y = point.getY();
+      if (!Float.isFinite(x) || !Float.isFinite(y)) {
+        continue;
+      }
+      hasPoint = true;
       if (x < minX) {
         minX = x;
       }
@@ -126,16 +131,19 @@ public final class GenericMultipleBarcodeReader implements MultipleBarcodeReader
         maxY = y;
       }
     }
+    if (!hasPoint) {
+      return;
+    }
 
     // Decode left of barcode
-    if (minX > MIN_DIMENSION_TO_RECUR) {
+    if (minX > MIN_DIMENSION_TO_RECUR && (int) minX < width) {
       doDecodeMultiple(image.crop(0, 0, (int) minX, height),
                        hints, results,
                        xOffset, yOffset,
                        currentDepth + 1);
     }
     // Decode above barcode
-    if (minY > MIN_DIMENSION_TO_RECUR) {
+    if (minY > MIN_DIMENSION_TO_RECUR && (int) minY < height) {
       doDecodeMultiple(image.crop(0, 0, width, (int) minY),
                        hints, results,
                        xOffset, yOffset,
@@ -143,16 +151,20 @@ public final class GenericMultipleBarcodeReader implements MultipleBarcodeReader
     }
     // Decode right of barcode
     if (maxX < width - MIN_DIMENSION_TO_RECUR) {
-      doDecodeMultiple(image.crop((int) maxX, 0, width - (int) maxX, height),
+      // Advance at least 1 pixel past maxX so a barcode on column 0 does not re-crop the full image
+      int rightStart = (int) maxX + 1;
+      doDecodeMultiple(image.crop(rightStart, 0, width - rightStart, height),
                        hints, results,
-                       xOffset + (int) maxX, yOffset,
+                       xOffset + rightStart, yOffset,
                        currentDepth + 1);
     }
     // Decode below barcode
     if (maxY < height - MIN_DIMENSION_TO_RECUR) {
-      doDecodeMultiple(image.crop(0, (int) maxY, width, height - (int) maxY),
+      // Advance at least 1 pixel past maxY so a barcode on row 0 does not re-crop the full image
+      int bottomStart = (int) maxY + 1;
+      doDecodeMultiple(image.crop(0, bottomStart, width, height - bottomStart),
                        hints, results,
-                       xOffset, yOffset + (int) maxY,
+                       xOffset, yOffset + bottomStart,
                        currentDepth + 1);
     }
   }

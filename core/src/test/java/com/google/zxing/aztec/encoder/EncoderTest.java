@@ -458,6 +458,14 @@ public final class EncoderTest extends Assert {
     doTestUserSpecifiedLayers(-1);
   }
 
+  @Test
+  public void testInvalidMinECCPercentAndLayers() {
+    assertThrows(IllegalArgumentException.class, () -> Encoder.encode("Hello", -1, 0));
+    assertThrows(IllegalArgumentException.class, () -> Encoder.encode("Hello", Integer.MAX_VALUE, 0));
+    assertThrows(IllegalArgumentException.class, () -> Encoder.encode("Hello", 100_000_000, -1));
+    assertThrows(IllegalArgumentException.class, () -> Encoder.encode("Hello", 25, Integer.MIN_VALUE));
+  }
+
   private void doTestUserSpecifiedLayers(int userSpecifiedLayers) {
     String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     AztecCode aztec = Encoder.encode(alphabet, 25, -2);

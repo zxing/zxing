@@ -94,4 +94,15 @@ public final class BufferedImageLuminanceSourceTest extends Assert {
     byte[] matrix = source.getMatrix();
     assertEquals(25, matrix.length);
   }
+
+  @Test
+  public void testChainedCropStaysWithinWindow() {
+    BufferedImage colorImage = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
+    BufferedImageLuminanceSource cropped = new BufferedImageLuminanceSource(colorImage, 3, 3, 4, 4);
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(-1, 0, 2, 2));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, -1, 2, 2));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 5, 4));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 4, 5));
+    assertEquals(2, cropped.crop(1, 1, 2, 2).getWidth());
+  }
 }

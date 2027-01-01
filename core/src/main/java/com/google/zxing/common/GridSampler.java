@@ -124,51 +124,45 @@ public abstract class GridSampler {
     boolean nudged = true;
     int maxOffset = points.length - 1; // points.length must be even
     for (int offset = 0; offset < maxOffset && nudged; offset += 2) {
-      int x = (int) points[offset];
-      int y = (int) points[offset + 1];
-      if (x < -1 || x > width || y < -1 || y > height) {
-        throw NotFoundException.getNotFoundInstance();
-      }
-      nudged = false;
-      if (x == -1) {
-        points[offset] = 0.0f;
-        nudged = true;
-      } else if (x == width) {
-        points[offset] = width - 1;
-        nudged = true;
-      }
-      if (y == -1) {
-        points[offset + 1] = 0.0f;
-        nudged = true;
-      } else if (y == height) {
-        points[offset + 1] = height - 1;
-        nudged = true;
-      }
+      nudged = checkAndNudgePoint(points, offset, width, height);
     }
     // Check and nudge points from end:
     nudged = true;
     for (int offset = points.length - 2; offset >= 0 && nudged; offset -= 2) {
-      int x = (int) points[offset];
-      int y = (int) points[offset + 1];
-      if (x < -1 || x > width || y < -1 || y > height) {
-        throw NotFoundException.getNotFoundInstance();
-      }
-      nudged = false;
-      if (x == -1) {
-        points[offset] = 0.0f;
-        nudged = true;
-      } else if (x == width) {
-        points[offset] = width - 1;
-        nudged = true;
-      }
-      if (y == -1) {
-        points[offset + 1] = 0.0f;
-        nudged = true;
-      } else if (y == height) {
-        points[offset + 1] = height - 1;
-        nudged = true;
-      }
+      nudged = checkAndNudgePoint(points, offset, width, height);
     }
+  }
+
+  private static boolean checkAndNudgePoint(float[] points,
+                                            int offset,
+                                            int width,
+                                            int height) throws NotFoundException {
+    float fx = points[offset];
+    float fy = points[offset + 1];
+    if (!Float.isFinite(fx) || !Float.isFinite(fy)) {
+      throw NotFoundException.getNotFoundInstance();
+    }
+    int x = (int) fx;
+    int y = (int) fy;
+    if (x < -1 || x > width || y < -1 || y > height) {
+      throw NotFoundException.getNotFoundInstance();
+    }
+    boolean nudged = false;
+    if (x == -1) {
+      points[offset] = 0.0f;
+      nudged = true;
+    } else if (x == width) {
+      points[offset] = width - 1;
+      nudged = true;
+    }
+    if (y == -1) {
+      points[offset + 1] = 0.0f;
+      nudged = true;
+    } else if (y == height) {
+      points[offset + 1] = height - 1;
+      nudged = true;
+    }
+    return nudged;
   }
 
 }

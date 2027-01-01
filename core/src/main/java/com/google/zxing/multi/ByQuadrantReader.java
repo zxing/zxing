@@ -22,6 +22,7 @@ import com.google.zxing.DecodeHintType;
 import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.Reader;
+import com.google.zxing.ReaderException;
 import com.google.zxing.Result;
 import com.google.zxing.ResultPoint;
 
@@ -58,11 +59,14 @@ public final class ByQuadrantReader implements Reader {
     int height = image.getHeight();
     int halfWidth = width / 2;
     int halfHeight = height / 2;
+    if (halfWidth == 0 || halfHeight == 0) {
+      throw NotFoundException.getNotFoundInstance();
+    }
 
     try {
       // No need to call makeAbsolute as results will be relative to original top left here
       return delegate.decode(image.crop(0, 0, halfWidth, halfHeight), hints);
-    } catch (NotFoundException re) {
+    } catch (ReaderException re) {
       // continue
     }
 
@@ -70,7 +74,7 @@ public final class ByQuadrantReader implements Reader {
       Result result = delegate.decode(image.crop(halfWidth, 0, halfWidth, halfHeight), hints);
       makeAbsolute(result.getResultPoints(), halfWidth, 0);
       return result;
-    } catch (NotFoundException re) {
+    } catch (ReaderException re) {
       // continue
     }
 
@@ -78,7 +82,7 @@ public final class ByQuadrantReader implements Reader {
       Result result = delegate.decode(image.crop(0, halfHeight, halfWidth, halfHeight), hints);
       makeAbsolute(result.getResultPoints(), 0, halfHeight);
       return result;
-    } catch (NotFoundException re) {
+    } catch (ReaderException re) {
       // continue
     }
 
@@ -86,7 +90,7 @@ public final class ByQuadrantReader implements Reader {
       Result result = delegate.decode(image.crop(halfWidth, halfHeight, halfWidth, halfHeight), hints);
       makeAbsolute(result.getResultPoints(), halfWidth, halfHeight);
       return result;
-    } catch (NotFoundException re) {
+    } catch (ReaderException re) {
       // continue
     }
 

@@ -52,6 +52,9 @@ public class GlobalHistogramBinarizer extends Binarizer {
   public BitArray getBlackRow(int y, BitArray row) throws NotFoundException {
     LuminanceSource source = getLuminanceSource();
     int width = source.getWidth();
+    if (width <= 0 || source.getHeight() <= 0) {
+      throw NotFoundException.getNotFoundInstance();
+    }
     if (row == null || row.getSize() < width) {
       row = new BitArray(width);
     } else {
@@ -104,6 +107,9 @@ public class GlobalHistogramBinarizer extends Binarizer {
     LuminanceSource source = getLuminanceSource();
     int width = source.getWidth();
     int height = source.getHeight();
+    if (width <= 0 || height <= 0) {
+      throw NotFoundException.getNotFoundInstance();
+    }
     BitMatrix matrix = new BitMatrix(width, height);
 
     // Quickly calculates the histogram by sampling four rows from the image. This proved to be
@@ -111,9 +117,9 @@ public class GlobalHistogramBinarizer extends Binarizer {
     initArrays(width);
     int[] localBuckets = buckets;
     for (int y = 1; y < 5; y++) {
-      int row = height * y / 5;
+      int row = (int) ((long) height * y / 5);
       byte[] localLuminances = source.getRow(row, luminances);
-      int right = (width * 4) / 5;
+      int right = (int) ((long) width * 4 / 5);
       for (int x = width / 5; x < right; x++) {
         int pixel = localLuminances[x] & 0xff;
         localBuckets[pixel >> LUMINANCE_SHIFT]++;
@@ -198,11 +204,11 @@ public class GlobalHistogramBinarizer extends Binarizer {
 
     // Find the second-tallest peak which is somewhat far from the tallest peak.
     int secondPeak = 0;
-    int secondPeakScore = 0;
+    long secondPeakScore = 0;
     for (int x = 0; x < numBuckets; x++) {
       int distanceToBiggest = x - firstPeak;
       // Encourage more distant second peaks by multiplying by square of distance.
-      int score = buckets[x] * distanceToBiggest * distanceToBiggest;
+      long score = (long) buckets[x] * distanceToBiggest * distanceToBiggest;
       if (score > secondPeakScore) {
         secondPeak = x;
         secondPeakScore = score;
@@ -224,10 +230,10 @@ public class GlobalHistogramBinarizer extends Binarizer {
 
     // Find a valley between them that is low and closer to the white peak.
     int bestValley = secondPeak - 1;
-    int bestValleyScore = -1;
+    long bestValleyScore = -1;
     for (int x = secondPeak - 1; x > firstPeak; x--) {
       int fromFirst = x - firstPeak;
-      int score = fromFirst * fromFirst * (secondPeak - x) * (maxBucketCount - buckets[x]);
+      long score = (long) fromFirst * fromFirst * (secondPeak - x) * (maxBucketCount - buckets[x]);
       if (score > bestValleyScore) {
         bestValley = x;
         bestValleyScore = score;

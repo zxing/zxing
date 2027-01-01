@@ -122,6 +122,10 @@ public final class BufferedImageLuminanceSource extends LuminanceSource {
 
   @Override
   public LuminanceSource crop(int left, int top, int width, int height) {
+    if (left < 0 || top < 0 || width < 0 || height < 0 ||
+        width > getWidth() - left || height > getHeight() - top) {
+      throw new IllegalArgumentException("Crop rectangle does not fit within image data.");
+    }
     return new BufferedImageLuminanceSource(image, this.left + left, this.top + top, width, height);
   }
 

@@ -82,6 +82,33 @@ public final class PlanarYUVLuminanceSourceTestCase extends Assert {
     new PlanarYUVLuminanceSource(YUV, COLS, ROWS, 1, 0, Integer.MAX_VALUE, ROWS, false);
   }
 
+  @Test
+  public void testConstructorValidation() {
+    assertThrows(IllegalArgumentException.class, () ->
+        new PlanarYUVLuminanceSource(null, COLS, ROWS, 0, 0, COLS, ROWS, false));
+    assertThrows(IllegalArgumentException.class, () ->
+        new PlanarYUVLuminanceSource(new byte[COLS * ROWS - 1], COLS, ROWS, 0, 0, COLS, ROWS, false));
+    assertThrows(IllegalArgumentException.class, () ->
+        new PlanarYUVLuminanceSource(YUV, -1, ROWS, 0, 0, 0, ROWS, false));
+    assertThrows(IllegalArgumentException.class, () ->
+        new PlanarYUVLuminanceSource(YUV, Integer.MIN_VALUE, ROWS, 1, 0, 1, 1, false));
+    assertThrows(IllegalArgumentException.class, () ->
+        new PlanarYUVLuminanceSource(YUV, 65536, 65536, 0, 0, 1, 1, false));
+  }
+
+  @Test
+  public void testChainedCropStaysWithinWindow() {
+    LuminanceSource cropped =
+        new PlanarYUVLuminanceSource(YUV, COLS, ROWS, 2, 1, 2, 2, false);
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(-1, 0, 2, 2));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, -1, 2, 2));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 3, 2));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 2, 3));
+
+    LuminanceSource sub = cropped.crop(1, 1, 1, 1);
+    assertArrayEquals(new byte[] {Y[2 * COLS + 3]}, sub.getMatrix());
+  }
+
   private static void assertEquals(byte[] expected, int expectedFrom,
                                    byte[] actual, int actualFrom,
                                    int length) {
