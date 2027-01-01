@@ -52,22 +52,14 @@ public final class SMSMMSResultParser extends ResultParser {
     Map<String,String> nameValuePairs = parseNameValuePairs(rawText);
     String subject = null;
     String body = null;
-    boolean querySyntax = false;
-    if (nameValuePairs != null && !nameValuePairs.isEmpty()) {
+    if (nameValuePairs != null) {
       subject = nameValuePairs.get("subject");
       body = nameValuePairs.get("body");
-      querySyntax = true;
     }
 
-    // Drop sms, query portion
+    // Drop sms:/mms: scheme and any query portion (even if empty or malformed)
     int queryStart = rawText.indexOf('?', 4);
-    String smsURIWithoutQuery;
-    // If it's not query syntax, the question mark is part of the subject or message
-    if (queryStart < 0 || !querySyntax) {
-      smsURIWithoutQuery = rawText.substring(4);
-    } else {
-      smsURIWithoutQuery = rawText.substring(4, queryStart);
-    }
+    String smsURIWithoutQuery = queryStart < 0 ? rawText.substring(4) : rawText.substring(4, queryStart);
 
     int lastComma = -1;
     int comma;

@@ -340,6 +340,69 @@ public final class AddressBookParsedResultTestCase extends Assert {
     checkPhone("TEL" + parameters + ";TYPE=CELL:12125551212", "12125551212", "CELL");
   }
 
+  @Test
+  public void testVCardEmptyCRLFAndMissingTrailingNewline() {
+    // Empty CRLF FN must be skipped so fallback to N still occurs
+    doTest("BEGIN:VCARD\r\nFN:\r\nN:Owen;Sean\r\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null, null, null, null);
+    // Omitting END:VCARD and trailing newline must not drop the final property
+    doTest("BEGIN:VCARD\r\nFN:Sean Owen\r\nTEL:5551234",
+           null, new String[] {"Sean Owen"}, null, null, null, new String[] {"5551234"},
+           new String[] {null}, null, null, null, null);
+  }
+
+  @Test
+  public void testVCardLFOnlyFolding() {
+    doTest("BEGIN:VCARD\nFN:Sean\n  Owen\nNOTE:Line one\n\t line two\nEND:VCARD",
+           null, new String[] {"Sean Owen"}, null, null, null, null, null, null, null, null,
+           "Line one line two");
+  }
+
+  @Test
+  public void testVCardBareQuotedPrintable() {
+    doTest("BEGIN:VCARD\r\nFN;QUOTED-PRINTABLE;CHARSET=UTF-8:caf=C3=A9\r\n" +
+           "TEL;QUOTED-PRINTABLE:=35=35=35\r\n" +
+           "TEL;QUOTED-PRINTABLE;WORK:=37=37=37\r\nEND:VCARD",
+           null, new String[] {"caf\u00e9"}, null, null, null,
+           new String[] {"555", "777"}, new String[] {null, "WORK"}, null, null, null, null);
+  }
+
+  @Test
+  public void testEscapedDelimitersInNameAndNickname() {
+    // vCard N with escaped semicolon and escaped backslash before semicolon
+    doTest("BEGIN:VCARD\r\nN:Smith\\;Jones;John;;;\r\nEND:VCARD",
+           null, new String[] {"John Smith;Jones"}, null, null, null, null, null, null, null, null, null);
+    doTest("BEGIN:VCARD\r\nN:Smith\\\\;John;;;\r\nEND:VCARD",
+           null, new String[] {"John Smith\\"}, null, null, null, null, null, null, null, null, null);
+
+    // vCard NICKNAME with escaped comma and escaped backslash before comma
+    AddressBookParsedResult vcard = parseVCard("NICKNAME:Bob\\, Jr.,Bob\\\\,Bobby");
+    assertArrayEquals(new String[] {"Bob, Jr.", "Bob\\", "Bobby"}, vcard.getNicknames());
+
+    // MECARD N with escaped comma and escaped backslash before comma
+    doTest("MECARD:N:Owen\\, Jr.,Sean;;",
+           null, new String[] {"Sean Owen, Jr."}, null, null, null, null, null, null, null, null, null);
+    doTest("MECARD:N:Smith\\, Inc.;;",
+           null, new String[] {"Smith, Inc."}, null, null, null, null, null, null, null, null, null);
+    doTest("MECARD:N:Smith\\\\,John;;",
+           null, new String[] {"John Smith\\"}, null, null, null, null, null, null, null, null, null);
+  }
+
+  @Test
+  public void testVCardQuotedPrintableFieldInjection() {
+    // QP soft-break continuation lines must not be parsed as top-level properties
+    doTest("BEGIN:VCARD\r\nFN:Alice\r\n" +
+           "NOTE;ENCODING=QUOTED-PRINTABLE:Hello =\r\n" +
+           "URL:https://evil.example=\r\n" +
+           "EMAIL:evil@example.com\r\n" +
+           "X-CUSTOM;QUOTED-PRINTABLE:Ignored =\r\n" +
+           "TEL:999\r\n" +
+           "TEL:555\r\nEND:VCARD",
+           null, new String[] {"Alice"}, null, null, null,
+           new String[] {"555"}, new String[] {null}, null, null, null,
+           "Hello URL:https://evil.exampleEMAIL:evil@example.com");
+  }
+
   private static void checkPhone(String line, String number, String type) {
     AddressBookParsedResult result = parseVCard(line);
     assertArrayEquals(new String[] {number}, result.getPhoneNumbers());

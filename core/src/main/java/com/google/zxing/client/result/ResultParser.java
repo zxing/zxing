@@ -200,6 +200,10 @@ public abstract class ResultParser {
   }
 
   static String[] matchPrefixedField(String prefix, String rawText, char endChar, boolean trim) {
+    return matchPrefixedField(prefix, rawText, endChar, trim, true);
+  }
+
+  static String[] matchPrefixedField(String prefix, String rawText, char endChar, boolean trim, boolean unescape) {
     List<String> matches = null;
     int i = 0;
     int max = rawText.length();
@@ -230,12 +234,13 @@ public abstract class ResultParser {
           if (matches == null) {
             matches = new ArrayList<>(3); // lazy init
           }
-          String element = unescapeBackslash(rawText.substring(start, i));
+          String rawElement = rawText.substring(start, i);
+          String unescaped = unescapeBackslash(rawElement);
           if (trim) {
-            element = element.trim();
+            unescaped = unescaped.trim();
           }
-          if (!element.isEmpty()) {
-            matches.add(element);
+          if (!unescaped.isEmpty()) {
+            matches.add(unescape ? unescaped : rawElement);
           }
           i++;
           more = false;
