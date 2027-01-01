@@ -98,4 +98,35 @@ public final class BinarizerTestCase extends Assert {
     }
   }
 
+  @Test
+  public void testZeroDimensionSourceThrowsNotFound() {
+    GrayscaleLuminanceSource zeroWidth = new GrayscaleLuminanceSource(0, 5, new byte[0]);
+    GrayscaleLuminanceSource zeroHeight = new GrayscaleLuminanceSource(5, 0, new byte[0]);
+    assertThrows(NotFoundException.class, () -> new GlobalHistogramBinarizer(zeroWidth).getBlackMatrix());
+    assertThrows(NotFoundException.class, () -> new GlobalHistogramBinarizer(zeroHeight).getBlackMatrix());
+    assertThrows(NotFoundException.class, () -> new GlobalHistogramBinarizer(zeroWidth).getBlackRow(0, null));
+    assertThrows(NotFoundException.class, () -> new HybridBinarizer(zeroWidth).getBlackMatrix());
+  }
+
+  @Test
+  public void testEstimateBlackPointUltraWideScanline() throws NotFoundException {
+    // 550k pixels in bucket 0 causes 32-bit overflow in estimateBlackPoint's valley score
+    // (4410 * 550_000 > Integer.MAX_VALUE), shifting the black point from 168 to 200.
+    int width = 560_000;
+    byte[] pixels = new byte[width];
+    // First 550_000 pixels are 0 (bucket 0); probe pixels at 185 (between 168 and 200); rest 255 (bucket 31)
+    pixels[550_000] = (byte) 185;
+    pixels[550_001] = (byte) 185;
+    pixels[550_002] = (byte) 185;
+    for (int x = 550_003; x < width; x++) {
+      pixels[x] = (byte) 255;
+    }
+    GlobalHistogramBinarizer binarizer =
+        new GlobalHistogramBinarizer(new GrayscaleLuminanceSource(width, 1, pixels));
+    BitArray row = binarizer.getBlackRow(0, null);
+    assertTrue(row.get(1));
+    assertFalse("Pixel 185 should be white (threshold 168, not overflowed 200)", row.get(550_001));
+    assertFalse(row.get(width - 2));
+  }
+
 }

@@ -48,12 +48,14 @@ public final class DefaultGridSampler extends GridSampler {
                               int dimensionX,
                               int dimensionY,
                               PerspectiveTransform transform) throws NotFoundException {
-    if (dimensionX <= 0 || dimensionY <= 0) {
+    if (dimensionX <= 0 || dimensionY <= 0 || dimensionX > Integer.MAX_VALUE / 2) {
       throw NotFoundException.getNotFoundInstance();
     }
     BitMatrix bits = new BitMatrix(dimensionX, dimensionY);
     int[] matrixBits = bits.getBits();
     int rowSize = bits.getRowSize();
+    int imageWidth = image.getWidth();
+    int imageHeight = image.getHeight();
     float[] points = new float[2 * dimensionX];
     int max = points.length;
     for (int y = 0; y < dimensionY; y++) {
@@ -61,33 +63,34 @@ public final class DefaultGridSampler extends GridSampler {
       // Quick check to see if points transformed to something inside the image;
       // sufficient to check the endpoints
       checkAndNudgePoints(image, points);
-      try {
-        // Pack 32 sampled modules into each int word to write matrixBits once per word instead of per set bit.
-        // Java masks shift counts on int to (bit & 31), so (1 << bit) places each module at its bit offset in word.
-        int rowOffset = y * rowSize;
-        int word = 0;
-        for (int x = 0, bit = 0; x < max; x += 2, bit++) {
-          if (image.get((int) points[x], (int) points[x + 1])) {
-            // Black(-ish) pixel
-            word |= 1 << bit;
-          }
-          if ((bit & 31) == 31) {
-            matrixBits[rowOffset + (bit >>> 5)] = word;
-            word = 0;
-          }
+      // Pack 32 sampled modules into each int word to write matrixBits once per word instead of per set bit.
+      // Java masks shift counts on int to (bit & 31), so (1 << bit) places each module at its bit offset in word.
+      int rowOffset = y * rowSize;
+      int word = 0;
+      for (int x = 0, bit = 0; x < max; x += 2, bit++) {
+        float fx = points[x];
+        float fy = points[x + 1];
+        if (!Float.isFinite(fx) || !Float.isFinite(fy)) {
+          throw NotFoundException.getNotFoundInstance();
         }
-        if (word != 0) {
-          matrixBits[rowOffset + ((dimensionX - 1) >>> 5)] = word;
+        int ix = (int) fx;
+        int iy = (int) fy;
+        // Verify each interior point explicitly so twisted transforms cannot silently read
+        // padding bits or alias into adjacent rows in BitMatrix.get().
+        if (ix < 0 || ix >= imageWidth || iy < 0 || iy >= imageHeight) {
+          throw NotFoundException.getNotFoundInstance();
         }
-      } catch (ArrayIndexOutOfBoundsException aioobe) {
-        // This feels wrong, but, sometimes if the finder patterns are misidentified, the resulting
-        // transform gets "twisted" such that it maps a straight line of points to a set of points
-        // whose endpoints are in bounds, but others are not. There is probably some mathematical
-        // way to detect this about the transformation that I don't know yet.
-        // This results in an ugly runtime exception despite our clever checks above -- can't have
-        // that. We could check each point's coordinates but that feels duplicative. We settle for
-        // catching and wrapping ArrayIndexOutOfBoundsException.
-        throw NotFoundException.getNotFoundInstance();
+        if (image.get(ix, iy)) {
+          // Black(-ish) pixel
+          word |= 1 << bit;
+        }
+        if ((bit & 31) == 31) {
+          matrixBits[rowOffset + (bit >>> 5)] = word;
+          word = 0;
+        }
+      }
+      if (word != 0) {
+        matrixBits[rowOffset + ((dimensionX - 1) >>> 5)] = word;
       }
     }
     return bits;

@@ -33,6 +33,12 @@ public class GrayscaleLuminanceSource extends LuminanceSource {
 
   public GrayscaleLuminanceSource(int width, int height, byte[] pixels) {
     super(width, height);
+    if (width < 0 || height < 0) {
+      throw new IllegalArgumentException("Negative dimensions are not allowed: " + width + 'x' + height);
+    }
+    if (pixels == null || pixels.length < (long) width * height) {
+      throw new IllegalArgumentException("Pixel array length is less than width * height");
+    }
     luminances = pixels;
     dataWidth = width;
     dataHeight = height;
@@ -48,10 +54,6 @@ public class GrayscaleLuminanceSource extends LuminanceSource {
                                    int width,
                                    int height) {
     super(width, height);
-    if (left < 0 || top < 0 || width < 0 || height < 0 ||
-        width > dataWidth - left || height > dataHeight - top) {
-      throw new IllegalArgumentException("Crop rectangle does not fit within image data.");
-    }
     this.luminances = pixels;
     this.dataWidth = dataWidth;
     this.dataHeight = dataHeight;
@@ -110,6 +112,10 @@ public class GrayscaleLuminanceSource extends LuminanceSource {
 
   @Override
   public LuminanceSource crop(int left, int top, int width, int height) {
+    if (left < 0 || top < 0 || width < 0 || height < 0 ||
+        width > getWidth() - left || height > getHeight() - top) {
+      throw new IllegalArgumentException("Crop rectangle does not fit within image data.");
+    }
     return new GrayscaleLuminanceSource(luminances,
                                         dataWidth,
                                         dataHeight,

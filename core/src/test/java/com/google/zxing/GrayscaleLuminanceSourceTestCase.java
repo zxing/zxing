@@ -142,17 +142,28 @@ public final class GrayscaleLuminanceSourceTestCase extends Assert {
 
   @Test(expected = IllegalArgumentException.class)
   public void testNullPixelArray() {
-    // Test regression: null pixel array should throw IllegalArgumentException
-    new RGBLuminanceSource(3, 3, null);
+    new GrayscaleLuminanceSource(3, 3, null);
   }
 
   @Test(expected = IllegalArgumentException.class)
   public void testPixelArrayTooSmall() {
-    // Test regression: pixel array smaller than width * height should throw IllegalArgumentException
-    int width = 3;
-    int height = 3;
-    int[] pixels = new int[width * height - 1]; // One pixel short
-    new RGBLuminanceSource(width, height, pixels);
+    new GrayscaleLuminanceSource(3, 3, new byte[8]);
+  }
+
+  @Test
+  public void testNegativeAndOverflowingDimensionsRejected() {
+    assertThrows(IllegalArgumentException.class, () -> new GrayscaleLuminanceSource(-1, 3, new byte[9]));
+    assertThrows(IllegalArgumentException.class, () -> new GrayscaleLuminanceSource(3, -1, new byte[9]));
+    assertThrows(IllegalArgumentException.class, () -> new GrayscaleLuminanceSource(65536, 65536, new byte[9]));
+  }
+
+  @Test
+  public void testChainedCropStaysWithinWindow() {
+    LuminanceSource cropped = SOURCE.crop(1, 1, 1, 1);
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(-1, 0, 1, 1));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, -1, 1, 1));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 2, 1));
+    assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 1, 2));
   }
 
 }

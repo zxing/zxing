@@ -499,4 +499,18 @@ public final class BitMatrixTestCase extends Assert {
     assertEquals(75, matrix.getNextUnset(74, 2));
   }
 
+  @Test
+  public void testDimensionAndSetRegionOverflows() {
+    // (width + 31) / 32 would overflow int; rowSize * height overflows int
+    assertThrows(IllegalArgumentException.class, () -> new BitMatrix(Integer.MAX_VALUE, 33));
+    // rowSize * height wraps to 0 in 32-bit int
+    assertThrows(IllegalArgumentException.class, () -> new BitMatrix(65536 * 32, 65536));
+
+    BitMatrix matrix = new BitMatrix(5, 5);
+    // left + width and top + height overflow int
+    assertThrows(IllegalArgumentException.class, () -> matrix.setRegion(1, 0, Integer.MAX_VALUE, 1));
+    assertThrows(IllegalArgumentException.class, () -> matrix.setRegion(0, 1, 1, Integer.MAX_VALUE));
+    assertThrows(IllegalArgumentException.class, () -> matrix.setRegion(Integer.MAX_VALUE, 0, 1, 1));
+  }
+
 }

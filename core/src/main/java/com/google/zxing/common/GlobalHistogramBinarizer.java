@@ -39,12 +39,12 @@ public class GlobalHistogramBinarizer extends Binarizer {
   private static final byte[] EMPTY = new byte[0];
 
   private byte[] luminances;
-  private final int[] buckets;
+  private final long[] buckets;
 
   public GlobalHistogramBinarizer(LuminanceSource source) {
     super(source);
     luminances = EMPTY;
-    buckets = new int[LUMINANCE_BUCKETS];
+    buckets = new long[LUMINANCE_BUCKETS];
   }
 
   // Applies simple sharpening to the row data to improve performance of the 1D Readers.
@@ -52,6 +52,9 @@ public class GlobalHistogramBinarizer extends Binarizer {
   public BitArray getBlackRow(int y, BitArray row) throws NotFoundException {
     LuminanceSource source = getLuminanceSource();
     int width = source.getWidth();
+    if (width <= 0 || source.getHeight() <= 0) {
+      throw NotFoundException.getNotFoundInstance();
+    }
     if (row == null || row.getSize() < width) {
       row = new BitArray(width);
     } else {
@@ -60,7 +63,7 @@ public class GlobalHistogramBinarizer extends Binarizer {
 
     initArrays(width);
     byte[] localLuminances = source.getRow(y, luminances);
-    int[] localBuckets = buckets;
+    long[] localBuckets = buckets;
     for (int x = 0; x < width; x++) {
       localBuckets[(localLuminances[x] & 0xff) >> LUMINANCE_SHIFT]++;
     }
@@ -104,16 +107,19 @@ public class GlobalHistogramBinarizer extends Binarizer {
     LuminanceSource source = getLuminanceSource();
     int width = source.getWidth();
     int height = source.getHeight();
+    if (width <= 0 || height <= 0) {
+      throw NotFoundException.getNotFoundInstance();
+    }
     BitMatrix matrix = new BitMatrix(width, height);
 
     // Quickly calculates the histogram by sampling four rows from the image. This proved to be
     // more robust on the blackbox tests than sampling a diagonal as we used to do.
     initArrays(width);
-    int[] localBuckets = buckets;
+    long[] localBuckets = buckets;
     for (int y = 1; y < 5; y++) {
-      int row = height * y / 5;
+      int row = (int) ((long) height * y / 5);
       byte[] localLuminances = source.getRow(row, luminances);
-      int right = (width * 4) / 5;
+      int right = (int) ((long) width * 4 / 5);
       for (int x = width / 5; x < right; x++) {
         int pixel = localLuminances[x] & 0xff;
         localBuckets[pixel >> LUMINANCE_SHIFT]++;
@@ -180,29 +186,25 @@ public class GlobalHistogramBinarizer extends Binarizer {
     }
   }
 
-  private static int estimateBlackPoint(int[] buckets) throws NotFoundException {
+  private static int estimateBlackPoint(long[] buckets) throws NotFoundException {
     // Find the tallest peak in the histogram.
     int numBuckets = buckets.length;
-    int maxBucketCount = 0;
     int firstPeak = 0;
-    int firstPeakSize = 0;
+    long firstPeakSize = 0;
     for (int x = 0; x < numBuckets; x++) {
       if (buckets[x] > firstPeakSize) {
         firstPeak = x;
         firstPeakSize = buckets[x];
       }
-      if (buckets[x] > maxBucketCount) {
-        maxBucketCount = buckets[x];
-      }
     }
 
     // Find the second-tallest peak which is somewhat far from the tallest peak.
     int secondPeak = 0;
-    int secondPeakScore = 0;
+    long secondPeakScore = 0;
     for (int x = 0; x < numBuckets; x++) {
       int distanceToBiggest = x - firstPeak;
       // Encourage more distant second peaks by multiplying by square of distance.
-      int score = buckets[x] * distanceToBiggest * distanceToBiggest;
+      long score = buckets[x] * distanceToBiggest * distanceToBiggest;
       if (score > secondPeakScore) {
         secondPeak = x;
         secondPeakScore = score;
@@ -224,10 +226,10 @@ public class GlobalHistogramBinarizer extends Binarizer {
 
     // Find a valley between them that is low and closer to the white peak.
     int bestValley = secondPeak - 1;
-    int bestValleyScore = -1;
+    long bestValleyScore = -1;
     for (int x = secondPeak - 1; x > firstPeak; x--) {
       int fromFirst = x - firstPeak;
-      int score = fromFirst * fromFirst * (secondPeak - x) * (maxBucketCount - buckets[x]);
+      long score = (long) fromFirst * fromFirst * (secondPeak - x) * (firstPeakSize - buckets[x]);
       if (score > bestValleyScore) {
         bestValley = x;
         bestValleyScore = score;

@@ -61,8 +61,16 @@ public final class BitMatrix implements Cloneable {
     }
     this.width = width;
     this.height = height;
-    this.rowSize = (width + 31) / 32;
-    bits = new int[rowSize * height];
+    this.rowSize = (width - 1) / 32 + 1;
+    bits = allocateBits(rowSize, height);
+  }
+
+  private static int[] allocateBits(int rowSize, int height) {
+    long totalInts = (long) rowSize * height;
+    if (totalInts > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("BitMatrix dimensions are too large");
+    }
+    return new int[(int) totalInts];
   }
 
   private BitMatrix(int width, int height, int rowSize, int[] bits) {
@@ -291,11 +299,11 @@ public final class BitMatrix implements Cloneable {
     if (height < 1 || width < 1) {
       throw new IllegalArgumentException("Height and width must be at least 1");
     }
-    int right = left + width;
-    int bottom = top + height;
-    if (bottom > this.height || right > this.width) {
+    if (width > this.width - left || height > this.height - top) {
       throw new IllegalArgumentException("The region must fit inside the matrix");
     }
+    int right = left + width;
+    int bottom = top + height;
     for (int y = top; y < bottom; y++) {
       int offset = y * rowSize;
       for (int x = left; x < right; x++) {
@@ -391,8 +399,8 @@ public final class BitMatrix implements Cloneable {
   private void rotateQuarterTurn(boolean counterClockwise) {
     int newWidth = height;
     int newHeight = width;
-    int newRowSize = (newWidth + 31) / 32;
-    int[] newBits = new int[newRowSize * newHeight];
+    int newRowSize = (newWidth - 1) / 32 + 1;
+    int[] newBits = allocateBits(newRowSize, newHeight);
     int[] tile = new int[32];
     int srcStep = counterClockwise ? rowSize : -rowSize;
     int dstStep = counterClockwise ? -newRowSize : newRowSize;
