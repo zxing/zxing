@@ -41,11 +41,11 @@ public final class AddressBookDoCoMoResultParser extends AbstractDoCoMoResultPar
     if (!rawText.startsWith("MECARD:")) {
       return null;
     }
-    String[] rawName = matchDoCoMoPrefixedField("N:", rawText);
+    String rawName = matchSingleRawDoCoMoPrefixedField("N:", rawText, true);
     if (rawName == null) {
       return null;
     }
-    String name = parseName(rawName[0]);
+    String name = parseName(rawName);
     String pronunciation = matchSingleDoCoMoPrefixedField("SOUND:", rawText, true);
     String[] phoneNumbers = matchDoCoMoPrefixedField("TEL:", rawText);
     String[] emails = matchDoCoMoPrefixedField("EMAIL:", rawText);
@@ -81,13 +81,36 @@ public final class AddressBookDoCoMoResultParser extends AbstractDoCoMoResultPar
                                        null);
   }
 
-  private static String parseName(String name) {
-    int comma = name.indexOf(',');
+  private static String parseName(String rawName) {
+    int comma = findUnescapedComma(rawName);
     if (comma >= 0) {
-      // Format may be last,first; switch it around
-      return name.substring(comma + 1) + ' ' + name.substring(0, comma);
+      // Format may be last,first; switch it around before unescaping so \, stays literal
+      String last = unescapeBackslash(rawName.substring(0, comma)).trim();
+      String first = unescapeBackslash(rawName.substring(comma + 1)).trim();
+      if (first.isEmpty()) {
+        return last;
+      }
+      if (last.isEmpty()) {
+        return first;
+      }
+      return first + ' ' + last;
     }
-    return name;
+    return unescapeBackslash(rawName).trim();
+  }
+
+  private static int findUnescapedComma(String s) {
+    boolean escaped = false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == ',') {
+        return i;
+      }
+    }
+    return -1;
   }
 
 }

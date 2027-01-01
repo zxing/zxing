@@ -16,6 +16,8 @@
 
 package com.google.zxing.client.result;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * Represents a parsed result that encodes an SMS message, including recipients, subject
  * and body text.
@@ -23,6 +25,8 @@ package com.google.zxing.client.result;
  * @author Sean Owen
  */
 public final class SMSParsedResult extends ParsedResult {
+
+  private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
 
   private final String[] numbers;
   private final String[] vias;
@@ -73,17 +77,31 @@ public final class SMSParsedResult extends ParsedResult {
       result.append('?');
       if (hasBody) {
         result.append("body=");
-        result.append(body);
+        appendPercentEncoded(result, body);
       }
       if (hasSubject) {
         if (hasBody) {
           result.append('&');
         }
         result.append("subject=");
-        result.append(subject);
+        appendPercentEncoded(result, subject);
       }
     }
     return result.toString();
+  }
+
+  private static void appendPercentEncoded(StringBuilder result, String value) {
+    for (byte b : value.getBytes(StandardCharsets.UTF_8)) {
+      int c = b & 0xFF;
+      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+          c == '-' || c == '.' || c == '_' || c == '~') {
+        result.append((char) c);
+      } else {
+        result.append('%');
+        result.append(HEX_DIGITS[c >>> 4]);
+        result.append(HEX_DIGITS[c & 0x0F]);
+      }
+    }
   }
 
   public String[] getNumbers() {

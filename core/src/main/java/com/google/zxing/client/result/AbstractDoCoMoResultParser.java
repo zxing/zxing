@@ -36,6 +36,11 @@ abstract class AbstractDoCoMoResultParser extends ResultParser {
     return matchSinglePrefixedField(prefix, stripScheme(rawText), ';', trim);
   }
 
+  static String matchSingleRawDoCoMoPrefixedField(String prefix, String rawText, boolean trim) {
+    String[] matches = matchPrefixedField(prefix, stripScheme(rawText), ';', trim, false);
+    return matches == null ? null : matches[0];
+  }
+
   /**
    * Drops the leading "MECARD:", "MATMSG:" etc. so that the first field starts at index 0.
    */

@@ -49,6 +49,7 @@ public final class CalendarParsedResult extends ParsedResult {
   private final long start;
   private final boolean startAllDay;
   private final long end;
+  private final boolean hasEnd;
   private final boolean endAllDay;
   private final String location;
   private final String organizer;
@@ -101,14 +102,21 @@ public final class CalendarParsedResult extends ParsedResult {
     if (endString == null) {
       TimeZone localZone = startAllDay || startString.endsWith("Z") ? null : startZone;
       long durationMS = parseDurationMS(durationString, start, localZone);
-      end = durationMS < 0L ? -1L : start + durationMS;
-      this.endAllDay = startAllDay && durationMS >= 0L && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
+      if (durationMS < 0L) {
+        this.hasEnd = false;
+        this.end = -1L;
+      } else {
+        this.hasEnd = true;
+        this.end = start + durationMS;
+      }
+      this.endAllDay = startAllDay && hasEnd && durationMS % RFC2445_DURATION_FIELD_UNITS[1] == 0L;
     } else {
       try {
         this.end = parseDate(endString, resolveTimeZone(endTimeZoneID));
       } catch (ParseException pe) {
         throw new IllegalArgumentException(pe.toString());
       }
+      this.hasEnd = true;
       this.endAllDay = endString.length() == 8;
     }
 
@@ -154,7 +162,7 @@ public final class CalendarParsedResult extends ParsedResult {
    */
   @Deprecated
   public Date getEnd() {
-    return end < 0L ? null : new Date(end);
+    return hasEnd ? new Date(end) : null;
   }
 
   /**
@@ -201,7 +209,9 @@ public final class CalendarParsedResult extends ParsedResult {
     StringBuilder result = new StringBuilder(100);
     maybeAppend(summary, result);
     maybeAppend(format(startAllDay, start), result);
-    maybeAppend(format(endAllDay, end), result);
+    if (hasEnd) {
+      maybeAppend(format(endAllDay, end), result);
+    }
     maybeAppend(location, result);
     maybeAppend(organizer, result);
     maybeAppend(attendees, result);
@@ -255,9 +265,6 @@ public final class CalendarParsedResult extends ParsedResult {
   }
 
   private static String format(boolean allDay, long date) {
-    if (date < 0L) {
-      return null;
-    }
     DateFormat format;
     if (allDay) {
       format = DateFormat.getDateInstance(DateFormat.MEDIUM);

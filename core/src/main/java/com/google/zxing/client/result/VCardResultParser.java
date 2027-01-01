@@ -38,17 +38,48 @@ public final class VCardResultParser extends ResultParser {
 
   private static final Pattern BEGIN_VCARD = Pattern.compile("BEGIN:VCARD", Pattern.CASE_INSENSITIVE);
   private static final Pattern VCARD_LIKE_DATE = Pattern.compile("\\d{4}-?\\d{2}-?\\d{2}");
-  private static final Pattern CR_LF_SPACE_TAB = Pattern.compile("\r\n[ \t]");
   private static final Pattern VCARD_ESCAPES = Pattern.compile("\\\\([,;\\\\nN])");
   private static final Pattern VCARD_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([,;\\\\nN])|;+");
   private static final Pattern EQUALS = Pattern.compile("=");
   private static final Pattern QP_ESCAPES_OR_SEMICOLONS = Pattern.compile("\\\\([;\\\\])|;+");
-  private static final Pattern COMMA = Pattern.compile(",");
+  private static final Pattern QP_SEMICOLON_ESCAPES = Pattern.compile("\\\\([;\\\\])");
+  private static final Pattern QP_COMMA_ESCAPES = Pattern.compile("\\\\([,\\\\])");
   private static final Pattern SEMICOLON_OR_COMMA = Pattern.compile("[;,]");
-  // Parameters up to the colon before the value. A parameter value may be a quoted string, which can itself
-  // contain a colon (RFC 5545, RFC 6350). Any quote that doesn't enclose a whole value is treated literally.
-  private static final String PARAMETERS =
-      "(?:[^:\r\n\"]++|(?<=[=,])\"[^\"\r\n]*+\"(?=[,;:])|\")*+";
+
+  static final class Property {
+    final String name;
+    final List<String> metadata;
+    final String rawValue;
+    final boolean quotedPrintable;
+    final String quotedPrintableCharset;
+    final String valueType;
+
+    Property(String name,
+             List<String> metadata,
+             String rawValue,
+             boolean quotedPrintable,
+             String quotedPrintableCharset,
+             String valueType) {
+      this.name = name;
+      this.metadata = metadata;
+      this.rawValue = rawValue;
+      this.quotedPrintable = quotedPrintable;
+      this.quotedPrintableCharset = quotedPrintableCharset;
+      this.valueType = valueType;
+    }
+  }
+
+  private static final class Header {
+    final String name;
+    final String metadataString;
+    final int valueStart;
+
+    Header(String name, String metadataString, int valueStart) {
+      this.name = name;
+      this.metadataString = metadataString;
+      this.valueStart = valueStart;
+    }
+  }
 
   @Override
   public AddressBookParsedResult parse(Result result) {
@@ -60,35 +91,34 @@ public final class VCardResultParser extends ResultParser {
     if (!m.find() || m.start() != 0) {
       return null;
     }
-    List<List<String>> names = matchVCardPrefixedField("FN", rawText, true, false);
+    List<Property> properties = parseProperties(rawText);
+    String[] names = toPrimaryValues(matchVCardPrefixedField("FN", properties, true, false));
     if (names == null) {
       // If no display names found, look for regular name fields and format them
-      names = matchVCardPrefixedField("N", rawText, true, false);
-      formatNames(names);
+      names = parseNames(properties);
     }
-    List<String> nicknameString = matchSingleVCardPrefixedField("NICKNAME", rawText, true, false);
-    String[] nicknames = nicknameString == null ? null : COMMA.split(nicknameString.get(0));
-    List<List<String>> phoneNumbers = matchVCardPrefixedField("TEL", rawText, true, false);
-    List<List<String>> emails = matchVCardPrefixedField("EMAIL", rawText, true, false);
-    List<String> note = matchSingleVCardPrefixedField("NOTE", rawText, false, false);
-    List<List<String>> addresses = matchVCardPrefixedField("ADR", rawText, true, true);
-    List<String> org = matchSingleVCardPrefixedField("ORG", rawText, true, true);
-    List<String> birthday = matchSingleVCardPrefixedField("BDAY", rawText, true, false);
+    String[] nicknames = parseNicknames(properties);
+    List<List<String>> phoneNumbers = matchVCardPrefixedField("TEL", properties, true, false);
+    List<List<String>> emails = matchVCardPrefixedField("EMAIL", properties, true, false);
+    List<String> note = matchSingleVCardPrefixedField("NOTE", properties, false, false);
+    List<List<String>> addresses = matchVCardPrefixedField("ADR", properties, true, true);
+    List<String> org = matchSingleVCardPrefixedField("ORG", properties, true, true);
+    List<String> birthday = matchSingleVCardPrefixedField("BDAY", properties, true, false);
     if (birthday != null && !isLikeVCardDate(birthday.get(0))) {
       birthday = null;
     }
-    List<String> title = matchSingleVCardPrefixedField("TITLE", rawText, true, false);
-    List<List<String>> urls = matchVCardPrefixedField("URL", rawText, true, false);
-    List<String> instantMessenger = matchSingleVCardPrefixedField("IMPP", rawText, true, false);
-    List<String> geoString = matchSingleVCardPrefixedField("GEO", rawText, true, false);
+    List<String> title = matchSingleVCardPrefixedField("TITLE", properties, true, false);
+    List<List<String>> urls = matchVCardPrefixedField("URL", properties, true, false);
+    List<String> instantMessenger = matchSingleVCardPrefixedField("IMPP", properties, true, false);
+    List<String> geoString = matchSingleVCardPrefixedField("GEO", properties, true, false);
     String[] geo = geoString == null ? null : SEMICOLON_OR_COMMA.split(geoString.get(0));
     if (geo != null && geo.length != 2) {
       geo = null;
     }
-    return new AddressBookParsedResult(toPrimaryValues(names),
+    return new AddressBookParsedResult(names,
                                        nicknames,
-                                       null, 
-                                       toPrimaryValues(phoneNumbers), 
+                                       null,
+                                       toPrimaryValues(phoneNumbers),
                                        toTypes(phoneNumbers),
                                        toPrimaryValues(emails),
                                        toTypes(emails),
@@ -103,41 +133,40 @@ public final class VCardResultParser extends ResultParser {
                                        geo);
   }
 
-  static List<List<String>> matchVCardPrefixedField(CharSequence prefix,
-                                                    String rawText,
-                                                    boolean trim,
-                                                    boolean parseFieldDivider) {
-    List<List<String>> matches = null;
-    int i = 0;
+  /**
+   * Parses vCard / iCalendar content into logical properties in a single pass, handling both
+   * RFC folding ({@code \r?\n[ \t]}) and Quoted-Printable soft line breaks ({@code =\r?\n})
+   * so continuation lines cannot be misparsed as top-level properties.
+   */
+  static List<Property> parseProperties(String rawText) {
+    List<Property> properties = new ArrayList<>();
     int max = rawText.length();
-
-    // RFC 6350 section 3.3 allows an optional group followed by a dot before the property name.
-    Matcher matcher = Pattern.compile("(?:^|\n)(?:[A-Za-z0-9-]++\\.)?" + prefix + "(?:;(" + PARAMETERS + "))?:",
-                                      Pattern.CASE_INSENSITIVE).matcher(rawText);
-
+    int i = 0;
     while (i < max) {
+      int nl = rawText.indexOf('\n', i);
+      int contentEnd = lineContentEnd(rawText, i, nl, max);
+      int pos = nl < 0 ? max : nl + 1;
 
-      if (i > 0) {
-        i--; // Find from i-1 not i since looking at the preceding character
+      Header header = parseHeader(rawText, i, contentEnd);
+      if (header == null) {
+        i = pos;
+        continue;
       }
-      if (!matcher.find(i)) {
-        break;
-      }
-      i = matcher.end(0); // group 0 = whole pattern; end(0) is past final colon
 
-      String metadataString = matcher.group(1); // group 1 = metadata substring
       List<String> metadata = null;
       boolean quotedPrintable = false;
       String quotedPrintableCharset = null;
       String valueType = null;
-      if (metadataString != null) {
-        for (String metadatum : splitParameters(metadataString)) {
-          if (metadata == null) {
-            metadata = new ArrayList<>(1);
-          }
-          metadata.add(metadatum);
+      if (header.metadataString != null) {
+        for (String metadatum : splitParameters(header.metadataString)) {
           String[] metadatumTokens = EQUALS.split(metadatum, 2);
-          if (metadatumTokens.length > 1) {
+          if (metadatumTokens.length == 1) {
+            // vCard 2.1 allows bare "QUOTED-PRINTABLE" without "ENCODING="
+            if ("QUOTED-PRINTABLE".equalsIgnoreCase(metadatum)) {
+              quotedPrintable = true;
+              continue;
+            }
+          } else {
             String key = metadatumTokens[0];
             String value = metadatumTokens[1];
             if ("ENCODING".equalsIgnoreCase(key) && "QUOTED-PRINTABLE".equalsIgnoreCase(value)) {
@@ -148,88 +177,196 @@ public final class VCardResultParser extends ResultParser {
               valueType = value;
             }
           }
+          if (metadata == null) {
+            metadata = new ArrayList<>(1);
+          }
+          metadata.add(metadatum);
         }
       }
 
-      int matchStart = i; // Found the start of a match here
-
-      while ((i = rawText.indexOf('\n', i)) >= 0) { // Really, end in \r\n
-        if (i < rawText.length() - 1 &&           // But if followed by tab or space,
-            (rawText.charAt(i + 1) == ' ' ||        // this is only a continuation
-             rawText.charAt(i + 1) == '\t')) {
-          i += 2; // Skip \n and continutation whitespace
-        } else if (quotedPrintable &&             // If preceded by = in quoted printable
-                   ((i > matchStart && rawText.charAt(i - 1) == '=') || // this is a continuation
-                    (i > matchStart + 1 && rawText.charAt(i - 1) == '\r' && rawText.charAt(i - 2) == '='))) {
-          i++; // Skip \n
-        } else {
-          break;
-        }
-      }
-
-      if (i < 0) {
-        // No terminating end character? uh, done. Set i such that loop terminates and break
-        i = max;
-      } else if (i > matchStart) {
-        // found a match
-        if (matches == null) {
-          matches = new ArrayList<>(1); // lazy init
-        }
-        if (i >= 1 && rawText.charAt(i - 1) == '\r') {
-          i--; // Back up over \r, which really should be there
-        }
-        String element = rawText.substring(matchStart, i);
-        if (trim) {
-          element = element.trim();
-        }
-        if (quotedPrintable) {
-          element = decodeQuotedPrintable(element, quotedPrintableCharset);
-          if (parseFieldDivider) {
-            element = unescape(element, QP_ESCAPES_OR_SEMICOLONS).trim();
+      String rawValue;
+      int segStart = header.valueStart;
+      int segEnd = contentEnd;
+      if (!quotedPrintable) {
+        if (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
+          StringBuilder valueBuf = new StringBuilder();
+          valueBuf.append(rawText, segStart, segEnd);
+          while (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
+            int nextStart = pos + 1;
+            int nextNl = rawText.indexOf('\n', nextStart);
+            int nextEnd = lineContentEnd(rawText, nextStart, nextNl, max);
+            valueBuf.append(rawText, nextStart, nextEnd);
+            pos = nextNl < 0 ? max : nextNl + 1;
           }
+          rawValue = valueBuf.toString();
         } else {
-          element = CR_LF_SPACE_TAB.matcher(element).replaceAll("");
-          if (parseFieldDivider) {
-            element = unescape(element, VCARD_ESCAPES_OR_SEMICOLONS).trim();
-          } else {
-            element = unescape(element, VCARD_ESCAPES);
-          }
+          rawValue = rawText.substring(segStart, segEnd);
         }
-        // Only handle VALUE=uri specially
-        if ("uri".equalsIgnoreCase(valueType) &&
-            !"URL".equalsIgnoreCase(prefix.toString()) &&
-            !"IMPP".equalsIgnoreCase(prefix.toString())) {
-          // Don't actually support dereferencing URIs, but use scheme-specific part not URI
-          // as value, to support opaque URIs like tel:, mailto:, and geo:
-          try {
-            URI uri = URI.create(element);
-            if (uri.isOpaque()) {
-              element = uri.getSchemeSpecificPart();
-            }
-          } catch (IllegalArgumentException iae) {
-            // ignore
-          }
-        }
-        if (metadata == null) {
-          List<String> match = new ArrayList<>(1);
-          match.add(element);
-          matches.add(match);
-        } else {
-          metadata.add(0, element);
-          matches.add(metadata);
-        }
-        i++;
       } else {
-        i++;
+        // QP continuations are contiguous slices of rawText; decodeQuotedPrintable skips \r and \n.
+        int finalEnd = segEnd;
+        while (pos < max) {
+          boolean softBreak = segEnd > segStart && rawText.charAt(segEnd - 1) == '=';
+          if (!softBreak && !isFoldWhitespace(rawText.charAt(pos))) {
+            break;
+          }
+          int nextNl = rawText.indexOf('\n', pos);
+          segStart = pos;
+          segEnd = lineContentEnd(rawText, pos, nextNl, max);
+          finalEnd = segEnd;
+          pos = nextNl < 0 ? max : nextNl + 1;
+        }
+        rawValue = rawText.substring(header.valueStart, finalEnd);
       }
 
+      properties.add(new Property(header.name, metadata, rawValue,
+                                  quotedPrintable, quotedPrintableCharset, valueType));
+      i = pos;
     }
+    return properties;
+  }
 
+  private static int lineContentEnd(String text, int start, int nl, int max) {
+    int lineEnd = nl < 0 ? max : nl;
+    return (lineEnd > start && text.charAt(lineEnd - 1) == '\r') ? lineEnd - 1 : lineEnd;
+  }
+
+  private static Header parseHeader(String line, int start, int end) {
+    // RFC 6350 section 3.3 allows an optional group followed by a dot before the property name.
+    int p = start;
+    while (p < end && isNameChar(line.charAt(p))) {
+      p++;
+    }
+    if (p == start || p >= end) {
+      return null;
+    }
+    int nameStart = start;
+    if (line.charAt(p) == '.') {
+      p++;
+      nameStart = p;
+      while (p < end && isNameChar(line.charAt(p))) {
+        p++;
+      }
+      if (p == nameStart || p >= end) {
+        return null;
+      }
+    }
+    String name = line.substring(nameStart, p);
+    char sep = line.charAt(p);
+    if (sep == ':') {
+      return new Header(name, null, p + 1);
+    }
+    if (sep != ';') {
+      return null;
+    }
+    int colon = findHeaderColon(line, p + 1, end);
+    if (colon < 0) {
+      return null;
+    }
+    return new Header(name, line.substring(p + 1, colon), colon + 1);
+  }
+
+  // Find the colon separating parameters from the value. A parameter value may be a quoted string
+  // containing a colon (RFC 5545, RFC 6350); any quote that doesn't enclose a whole value is literal.
+  private static int findHeaderColon(String line, int start, int end) {
+    for (int j = start; j < end; j++) {
+      char c = line.charAt(j);
+      if (c == ':') {
+        return j;
+      }
+      if (c == '"' && j > start && (line.charAt(j - 1) == '=' || line.charAt(j - 1) == ',')) {
+        int close = line.indexOf('"', j + 1);
+        if (close >= 0 && close + 1 < end) {
+          char after = line.charAt(close + 1);
+          if (after == ';' || after == ',' || after == ':') {
+            j = close;
+          }
+        }
+      }
+    }
+    return -1;
+  }
+
+  private static boolean isNameChar(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+  }
+
+  private static boolean isFoldWhitespace(char c) {
+    return c == ' ' || c == '\t';
+  }
+
+  static List<List<String>> matchVCardPrefixedField(CharSequence prefix,
+                                                    List<Property> properties,
+                                                    boolean trim,
+                                                    boolean parseFieldDivider) {
+    List<List<String>> matches = null;
+    String target = prefix.toString();
+    for (Property prop : properties) {
+      if (!target.equalsIgnoreCase(prop.name)) {
+        continue;
+      }
+      String element = decodeProperty(prop, trim, parseFieldDivider);
+      if (element == null) {
+        continue;
+      }
+      if (matches == null) {
+        matches = new ArrayList<>(1);
+      }
+      matches.add(toMatchList(element, prop.metadata));
+    }
     return matches;
   }
 
+  private static List<String> toMatchList(String element, List<String> metadata) {
+    if (metadata == null) {
+      List<String> match = new ArrayList<>(1);
+      match.add(element);
+      return match;
+    }
+    List<String> match = new ArrayList<>(metadata.size() + 1);
+    match.add(element);
+    match.addAll(metadata);
+    return match;
+  }
+
+  private static String decodeProperty(Property prop, boolean trim, boolean parseFieldDivider) {
+    String element = prop.rawValue;
+    if (trim) {
+      element = element.trim();
+    }
+    if (element.isEmpty()) {
+      return null;
+    }
+    if (prop.quotedPrintable) {
+      element = decodeQuotedPrintable(element, prop.quotedPrintableCharset);
+      if (parseFieldDivider) {
+        element = unescape(element, QP_ESCAPES_OR_SEMICOLONS).trim();
+      }
+    } else if (parseFieldDivider) {
+      element = unescape(element, VCARD_ESCAPES_OR_SEMICOLONS).trim();
+    } else {
+      element = unescape(element, VCARD_ESCAPES);
+    }
+    // Only handle VALUE=uri specially
+    if ("uri".equalsIgnoreCase(prop.valueType) &&
+        !"URL".equalsIgnoreCase(prop.name) &&
+        !"IMPP".equalsIgnoreCase(prop.name)) {
+      // Don't actually support dereferencing URIs, but use scheme-specific part not URI
+      // as value, to support opaque URIs like tel:, mailto:, and geo:
+      try {
+        URI uri = URI.create(element);
+        if (uri.isOpaque()) {
+          element = uri.getSchemeSpecificPart();
+        }
+      } catch (IllegalArgumentException iae) {
+        // ignore
+      }
+    }
+    return element.isEmpty() ? null : element;
+  }
+
   // Split parameters at each ";" that is not inside a quoted value, and remove the quotes.
-  // This must agree with PARAMETERS on which quotes enclose a value.
+  // This must agree with findHeaderColon on which quotes enclose a value.
   private static List<String> splitParameters(String parameters) {
     List<String> result = new ArrayList<>(1);
     StringBuilder parameter = new StringBuilder();
@@ -339,11 +476,20 @@ public final class VCardResultParser extends ResultParser {
   }
 
   static List<String> matchSingleVCardPrefixedField(CharSequence prefix,
-                                                    String rawText,
+                                                    List<Property> properties,
                                                     boolean trim,
                                                     boolean parseFieldDivider) {
-    List<List<String>> values = matchVCardPrefixedField(prefix, rawText, trim, parseFieldDivider);
-    return values == null || values.isEmpty() ? null : values.get(0);
+    String target = prefix.toString();
+    for (Property prop : properties) {
+      if (!target.equalsIgnoreCase(prop.name)) {
+        continue;
+      }
+      String element = decodeProperty(prop, trim, parseFieldDivider);
+      if (element != null) {
+        return toMatchList(element, prop.metadata);
+      }
+    }
+    return null;
   }
   
   private static String toPrimaryValue(List<String> list) {
@@ -397,34 +543,104 @@ public final class VCardResultParser extends ResultParser {
   }
 
   /**
-   * Formats name fields of the form "Public;John;Q.;Reverend;III" into a form like
-   * "Reverend John Q. Public III".
-   *
-   * @param names name values to format, in place
+   * Parses and formats {@code N} fields of the form "Public;John;Q.;Reverend;III" into
+   * "Reverend John Q. Public III", splitting on unescaped semicolons before decoding/unescaping.
    */
-  private static void formatNames(Iterable<List<String>> names) {
-    if (names != null) {
-      for (List<String> list : names) {
-        String name = list.get(0);
-        String[] components = new String[5];
-        int start = 0;
-        int end;
-        int componentIndex = 0;
-        while (componentIndex < components.length - 1 && (end = name.indexOf(';', start)) >= 0) {
-          components[componentIndex] = name.substring(start, end);
-          componentIndex++;
-          start = end + 1;
+  private static String[] parseNames(List<Property> properties) {
+    List<String> names = null;
+    for (Property prop : properties) {
+      if (!"N".equalsIgnoreCase(prop.name)) {
+        continue;
+      }
+      String raw = prop.rawValue.trim();
+      if (raw.isEmpty()) {
+        continue;
+      }
+      String formatted = formatName(raw, prop.quotedPrintable, prop.quotedPrintableCharset);
+      if (!formatted.isEmpty()) {
+        if (names == null) {
+          names = new ArrayList<>(1);
         }
-        components[componentIndex] = name.substring(start);
-        StringBuilder newName = new StringBuilder(100);
-        maybeAppendComponent(components, 3, newName);
-        maybeAppendComponent(components, 1, newName);
-        maybeAppendComponent(components, 2, newName);
-        maybeAppendComponent(components, 0, newName);
-        maybeAppendComponent(components, 4, newName);
-        list.set(0, newName.toString().trim());
+        names.add(formatted);
       }
     }
+    return names == null ? null : names.toArray(EMPTY_STR_ARRAY);
+  }
+
+  private static String formatName(String rawName, boolean quotedPrintable, String charset) {
+    List<String> parts = splitUnescaped(rawName, ';', 5);
+    Pattern unescapePattern = quotedPrintable ? QP_SEMICOLON_ESCAPES : VCARD_ESCAPES;
+    String[] components = new String[5];
+    for (int i = 0; i < parts.size(); i++) {
+      String part = parts.get(i);
+      if (quotedPrintable) {
+        part = decodeQuotedPrintable(part, charset);
+      }
+      components[i] = unescape(part, unescapePattern);
+    }
+    StringBuilder newName = new StringBuilder(100);
+    maybeAppendComponent(components, 3, newName);
+    maybeAppendComponent(components, 1, newName);
+    maybeAppendComponent(components, 2, newName);
+    maybeAppendComponent(components, 0, newName);
+    maybeAppendComponent(components, 4, newName);
+    return newName.toString().trim();
+  }
+
+  /**
+   * Parses the first non-empty {@code NICKNAME} field, splitting on unescaped commas before
+   * decoding/unescaping so escaped or QP-encoded commas remain inside each nickname.
+   */
+  private static String[] parseNicknames(List<Property> properties) {
+    for (Property prop : properties) {
+      if (!"NICKNAME".equalsIgnoreCase(prop.name)) {
+        continue;
+      }
+      String raw = prop.rawValue.trim();
+      if (raw.isEmpty()) {
+        continue;
+      }
+      List<String> parts = splitUnescaped(raw, ',', Integer.MAX_VALUE);
+      while (!parts.isEmpty() && parts.get(parts.size() - 1).isEmpty()) {
+        parts.remove(parts.size() - 1);
+      }
+      if (parts.isEmpty()) {
+        continue;
+      }
+      Pattern unescapePattern = prop.quotedPrintable ? QP_COMMA_ESCAPES : VCARD_ESCAPES;
+      String[] result = new String[parts.size()];
+      for (int i = 0; i < parts.size(); i++) {
+        String part = parts.get(i);
+        if (prop.quotedPrintable) {
+          part = decodeQuotedPrintable(part, prop.quotedPrintableCharset);
+        }
+        result[i] = unescape(part, unescapePattern);
+      }
+      if (result.length == 1 && result[0].isEmpty()) {
+        continue;
+      }
+      return result;
+    }
+    return null;
+  }
+
+  private static List<String> splitUnescaped(String value, char delimiter, int maxParts) {
+    List<String> parts = new ArrayList<>();
+    int start = 0;
+    boolean escaped = false;
+    for (int i = 0; i < value.length() && parts.size() < maxParts - 1; i++) {
+      char c = value.charAt(i);
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == delimiter) {
+        parts.add(value.substring(start, i));
+        start = i + 1;
+      }
+    }
+    parts.add(value.substring(start));
+    return parts;
   }
 
   private static void maybeAppendComponent(String[] components, int i, StringBuilder newName) {

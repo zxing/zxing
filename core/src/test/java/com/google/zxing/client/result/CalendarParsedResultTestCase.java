@@ -340,7 +340,7 @@ public final class CalendarParsedResultTestCase extends Assert {
            "SEQUENCE:1\n" +
            "X-MOZ-GENERATION:1\n" +
            "END:VEVENT",
-           "Meeting with a friend\nlook at homepage first\n\n\n  \n",
+           "Meeting with a friend\nlook at homepage first\n\n \n",
            "Summary line",
            "Location, with, escaped, commas",
            "20111110T100000Z",
@@ -409,6 +409,81 @@ public final class CalendarParsedResultTestCase extends Assert {
           null, "20200101T120000Z", null, badDuration, null, null, null, null, Double.NaN, Double.NaN);
       assertEquals("Expected no end timestamp for invalid duration " + badDuration, -1L, res.getEndTimestamp());
     }
+  }
+
+  @Test
+  public void testEmptyCRLFFieldsAndMissingEnd() {
+    // Empty CRLF DTEND / GEO must be ignored instead of breaking the VEVENT
+    doTest("BEGIN:VEVENT\r\n" +
+           "SUMMARY:Meeting\r\n" +
+           "DTSTART:20200504T120000Z\r\n" +
+           "DTEND:\r\n" +
+           "GEO:\r\n" +
+           "END:VEVENT",
+           null, "Meeting", null, "20200504T120000Z", null);
+
+    // Omitting END:VEVENT and trailing newline must not drop the final property
+    doTest("BEGIN:VEVENT\r\n" +
+           "DTSTART:20200504T120000Z\r\n" +
+           "SUMMARY:Final Property",
+           null, "Final Property", null, "20200504T120000Z", null);
+  }
+
+  @Test
+  public void testDelimitersLineAnchoredAndCaseInsensitive() {
+    // END:VEVENT and BEGIN:VALARM inside property values must not truncate the event;
+    // lowercase begin:valarm/end:valarm must still be stripped.
+    doTest("BEGIN:VCALENDAR\r\n" +
+           "begin:vevent\r\n" +
+           "SUMMARY:Review END:VEVENT and BEGIN:VALARM\r\n" +
+           "begin:valarm\r\n" +
+           "SUMMARY:Alarm Summary\r\n" +
+           "DESCRIPTION:Mentions END:VALARM\r\n" +
+           "LOCATION:Alarm Location\r\n" +
+           "end:valarm\r\n" +
+           "DTSTART:20200504T120000Z\r\n" +
+           "LOCATION:Real Room\r\n" +
+           "end:vevent\r\n" +
+           "END:VCALENDAR",
+           null, "Review END:VEVENT and BEGIN:VALARM", "Real Room", "20200504T120000Z", null);
+  }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void testPre1970Timestamps() {
+    DateFormat gmt = makeGMTFormat();
+
+    CalendarParsedResult withEnd = (CalendarParsedResult) ResultParser.parseResult(new Result(
+        "BEGIN:VEVENT\r\nSUMMARY:Apollo 11\r\n" +
+        "DTSTART:19690720T201740Z\r\n" +
+        "DTEND:19690721T175400Z\r\nEND:VEVENT",
+        null, null, BarcodeFormat.QR_CODE));
+    assertTrue(withEnd.getStartTimestamp() < 0L);
+    assertTrue(withEnd.getEndTimestamp() < 0L);
+    assertNotNull(withEnd.getEnd());
+    assertEquals("19690720T201740Z", gmt.format(withEnd.getStartTimestamp()));
+    assertEquals("19690721T175400Z", gmt.format(withEnd.getEnd()));
+    String[] lines = withEnd.getDisplayResult().split("\n");
+    assertEquals(3, lines.length);
+    assertEquals("Apollo 11", lines[0]);
+    assertTrue("Expected formatted start date: " + lines[1], lines[1].contains("1969"));
+    assertTrue("Expected formatted end date: " + lines[2], lines[2].contains("1969"));
+
+    CalendarParsedResult withDuration = (CalendarParsedResult) ResultParser.parseResult(new Result(
+        "BEGIN:VEVENT\r\nSUMMARY:Apollo 11\r\nDTSTART:19690720T201740Z\r\nDURATION:PT1H\r\nEND:VEVENT",
+        null, null, BarcodeFormat.QR_CODE));
+    assertNotNull(withDuration.getEnd());
+    assertEquals("19690720T211740Z", gmt.format(withDuration.getEnd()));
+
+    CalendarParsedResult withoutEnd = (CalendarParsedResult) ResultParser.parseResult(new Result(
+        "BEGIN:VEVENT\r\nSUMMARY:Apollo 11\r\nDTSTART:19690720T201740Z\r\nEND:VEVENT",
+        null, null, BarcodeFormat.QR_CODE));
+    assertTrue(withoutEnd.getStartTimestamp() < 0L);
+    assertNull(withoutEnd.getEnd());
+    assertEquals(-1L, withoutEnd.getEndTimestamp());
+    String[] startOnlyLines = withoutEnd.getDisplayResult().split("\n");
+    assertEquals(2, startOnlyLines.length);
+    assertTrue("Expected formatted start date: " + startOnlyLines[1], startOnlyLines[1].contains("1969"));
   }
 
   private static void doTest(String contents,

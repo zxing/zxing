@@ -18,7 +18,9 @@ package com.google.zxing.client.result;
 
 import com.google.zxing.Result;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Partially implements the iCalendar format's "VEVENT" format for specifying a
@@ -28,40 +30,42 @@ import java.util.List;
  */
 public final class VEventResultParser extends ResultParser {
 
+  private static final Pattern BEGIN_VEVENT = Pattern.compile("BEGIN:VEVENT", Pattern.CASE_INSENSITIVE);
+
   @Override
   public CalendarParsedResult parse(Result result) {
     String rawText = getMassagedText(result);
-    int vEventStart = rawText.indexOf("BEGIN:VEVENT");
-    if (vEventStart < 0) {
+    if (!BEGIN_VEVENT.matcher(rawText).find()) {
       return null;
     }
-    int vEventEnd = rawText.indexOf("END:VEVENT", vEventStart);
-    String vEventText = vEventEnd < 0
-        ? rawText.substring(vEventStart)
-        : rawText.substring(vEventStart, vEventEnd);
-    vEventText = stripValarms(vEventText);
+    List<VCardResultParser.Property> eventProperties = extractVEventProperties(rawText);
+    if (eventProperties == null) {
+      return null;
+    }
 
-    String summary = matchSingleVCardPrefixedField("SUMMARY", vEventText);
-    List<String> startValues = VCardResultParser.matchSingleVCardPrefixedField("DTSTART", vEventText, true, false);
+    String summary = matchSingleVCardPrefixedField("SUMMARY", eventProperties);
+    List<String> startValues =
+        VCardResultParser.matchSingleVCardPrefixedField("DTSTART", eventProperties, true, false);
     String start = firstValue(startValues);
     if (start == null) {
       return null;
     }
-    List<String> endValues = VCardResultParser.matchSingleVCardPrefixedField("DTEND", vEventText, true, false);
+    List<String> endValues =
+        VCardResultParser.matchSingleVCardPrefixedField("DTEND", eventProperties, true, false);
     String end = firstValue(endValues);
-    String duration = matchSingleVCardPrefixedField("DURATION", vEventText);
-    String location = matchSingleVCardPrefixedField("LOCATION", vEventText);
-    String organizer = stripMailto(matchSingleVCardPrefixedField("ORGANIZER", vEventText));
+    String duration = matchSingleVCardPrefixedField("DURATION", eventProperties);
+    String location = matchSingleVCardPrefixedField("LOCATION", eventProperties);
+    String organizer = stripMailto(matchSingleVCardPrefixedField("ORGANIZER", eventProperties));
 
-    String[] attendees = matchVCardPrefixedField("ATTENDEE", vEventText);
+    String[] attendees = matchVCardPrefixedField("ATTENDEE", eventProperties);
     if (attendees != null) {
       for (int i = 0; i < attendees.length; i++) {
         attendees[i] = stripMailto(attendees[i]);
       }
     }
-    String description = matchSingleVCardPrefixedField("DESCRIPTION", vEventText);
+    String description = matchSingleVCardPrefixedField("DESCRIPTION", eventProperties);
 
-    String geoString = matchSingleVCardPrefixedField("GEO", vEventText);
+    String geoString = matchSingleVCardPrefixedField("GEO", eventProperties);
     double latitude;
     double longitude;
     if (geoString == null) {
@@ -101,9 +105,45 @@ public final class VEventResultParser extends ResultParser {
     }
   }
 
+  /**
+   * Extracts logical properties inside the first {@code BEGIN:VEVENT}..{@code END:VEVENT} block,
+   * excluding nested {@code BEGIN:VALARM}..{@code END:VALARM} components. Matching on parsed
+   * properties ensures delimiters are line-anchored and case-insensitive.
+   */
+  private static List<VCardResultParser.Property> extractVEventProperties(String rawText) {
+    List<VCardResultParser.Property> allProperties = VCardResultParser.parseProperties(rawText);
+    List<VCardResultParser.Property> eventProperties = null;
+    int alarmDepth = 0;
+    for (VCardResultParser.Property prop : allProperties) {
+      if (eventProperties == null) {
+        if (isComponentBoundary(prop, "BEGIN", "VEVENT")) {
+          eventProperties = new ArrayList<>();
+        }
+        continue;
+      }
+      if (isComponentBoundary(prop, "END", "VEVENT")) {
+        break;
+      }
+      if (isComponentBoundary(prop, "BEGIN", "VALARM")) {
+        alarmDepth++;
+      } else if (isComponentBoundary(prop, "END", "VALARM")) {
+        if (alarmDepth > 0) {
+          alarmDepth--;
+        }
+      } else if (alarmDepth == 0) {
+        eventProperties.add(prop);
+      }
+    }
+    return eventProperties;
+  }
+
+  private static boolean isComponentBoundary(VCardResultParser.Property prop, String keyword, String component) {
+    return keyword.equalsIgnoreCase(prop.name) && component.equalsIgnoreCase(prop.rawValue.trim());
+  }
+
   private static String matchSingleVCardPrefixedField(CharSequence prefix,
-                                                      String rawText) {
-    return firstValue(VCardResultParser.matchSingleVCardPrefixedField(prefix, rawText, true, false));
+                                                      List<VCardResultParser.Property> properties) {
+    return firstValue(VCardResultParser.matchSingleVCardPrefixedField(prefix, properties, true, false));
   }
 
   private static String firstValue(List<String> values) {
@@ -123,8 +163,9 @@ public final class VEventResultParser extends ResultParser {
     return null;
   }
 
-  private static String[] matchVCardPrefixedField(CharSequence prefix, String rawText) {
-    List<List<String>> values = VCardResultParser.matchVCardPrefixedField(prefix, rawText, true, false);
+  private static String[] matchVCardPrefixedField(CharSequence prefix,
+                                                  List<VCardResultParser.Property> properties) {
+    List<List<String>> values = VCardResultParser.matchVCardPrefixedField(prefix, properties, true, false);
     if (values == null || values.isEmpty()) {
       return null;
     }
@@ -134,26 +175,6 @@ public final class VEventResultParser extends ResultParser {
       result[i] = values.get(i).get(0);
     }
     return result;
-  }
-
-  private static String stripValarms(String text) {
-    int alarmStart = text.indexOf("BEGIN:VALARM");
-    if (alarmStart < 0) {
-      return text;
-    }
-    StringBuilder sb = new StringBuilder(text.length());
-    int pos = 0;
-    while (alarmStart >= 0) {
-      sb.append(text, pos, alarmStart);
-      int alarmEnd = text.indexOf("END:VALARM", alarmStart);
-      if (alarmEnd < 0) {
-        return sb.toString();
-      }
-      pos = alarmEnd + "END:VALARM".length();
-      alarmStart = text.indexOf("BEGIN:VALARM", pos);
-    }
-    sb.append(text, pos, text.length());
-    return sb.toString();
   }
 
   private static String stripMailto(String s) {

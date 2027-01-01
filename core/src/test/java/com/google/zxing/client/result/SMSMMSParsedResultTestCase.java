@@ -53,6 +53,20 @@ public final class SMSMMSParsedResultTestCase extends Assert {
     doTest("SMS:+15551212?BODY=BAR", "+15551212", null, "BAR", null, "sms:+15551212?body=BAR");
   }
 
+  @Test
+  public void testEmptyAndMalformedQueriesStripped() {
+    doTest("sms:+15551212?", "+15551212", null, null, null, "sms:+15551212");
+    doTest("sms:+15551212?body=50% off", "+15551212", null, null, null, "sms:+15551212");
+    doTest("sms:+15551212;via=999333?body=50% off", "+15551212", null, null, "999333",
+           "sms:+15551212;via=999333");
+  }
+
+  @Test
+  public void testGetSMSURIPercentEncodesQueryValues() {
+    String uri = "sms:+15551212?body=50%25%20off%20%26%20a%2Bb%3Dc%0Acaf%C3%A9&subject=Re%3A%20Hi%3F";
+    doTest(uri, "+15551212", "Re: Hi?", "50% off & a+b=c\ncaf\u00e9", null, uri);
+  }
+
   private static void doTest(String contents,
                              String number,
                              String subject,
