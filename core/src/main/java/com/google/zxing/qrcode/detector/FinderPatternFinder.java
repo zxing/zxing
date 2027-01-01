@@ -46,6 +46,8 @@ public class FinderPatternFinder {
   private static final int MAX_UNCONFIRMED_CANDIDATES = 25;
   // Cap confirmed candidates entering the O(N^3) triangle search
   private static final int MAX_CONFIRMED_CANDIDATES = 100;
+  // Minimum candidate list size before pruning stale unconfirmed/excess candidates during scanning
+  private static final int INITIAL_PRUNE_THRESHOLD = 256;
   private static final EstimatedModuleComparator moduleComparator = new EstimatedModuleComparator();
   protected static final Comparator<FinderPattern> COUNT_COMPARATOR = new CountComparator();
   protected static final int MIN_SKIP = 3; // 1 pixel/module times 3 modules/center
@@ -54,6 +56,10 @@ public class FinderPatternFinder {
   private final BitMatrix image;
   private final List<FinderPattern> possibleCenters;
   private boolean hasSkipped;
+  private int confirmedCount;
+  private int lastRow = -1;
+  private int nextPruneSize = INITIAL_PRUNE_THRESHOLD;
+  private boolean pruned;
   private final int[] crossCheckStateCount;
   private final ResultPointCallback resultPointCallback;
 
@@ -524,11 +530,15 @@ public class FinderPatternFinder {
       if (!Float.isNaN(centerJ) && crossCheckDiagonal((int) centerI, (int) centerJ)) {
         float estimatedModuleSize = stateCountTotal / 7.0f;
         boolean found = false;
-        for (int index = 0; index < possibleCenters.size(); index++) {
+        for (int index = possibleCenters.size() - 1; index >= 0; index--) {
           FinderPattern center = possibleCenters.get(index);
           // Look for about the same center and module size:
           if (center.aboutEquals(estimatedModuleSize, centerI, centerJ)) {
-            possibleCenters.set(index, center.combineEstimate(centerI, centerJ, estimatedModuleSize));
+            FinderPattern combined = center.combineEstimate(centerI, centerJ, estimatedModuleSize);
+            possibleCenters.set(index, combined);
+            if (center.getCount() < CENTER_QUORUM && combined.getCount() >= CENTER_QUORUM) {
+              confirmedCount++;
+            }
             found = true;
             break;
           }
@@ -539,11 +549,52 @@ public class FinderPatternFinder {
           if (resultPointCallback != null) {
             resultPointCallback.foundPossibleResultPoint(point);
           }
+          if (i >= lastRow && possibleCenters.size() >= nextPruneSize) {
+            pruneStaleCenters(i);
+          }
+        }
+        if (i > lastRow) {
+          lastRow = i;
         }
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Removes finished unconfirmed centers (which can never match rows >= currentRow and will be
+   * discarded at selection time) and bounds finished confirmed centers so scanning stays O(N)
+   * on noisy or adversarial images instead of O(N^2).
+   */
+  private void pruneStaleCenters(int currentRow) {
+    pruned = true;
+    List<FinderPattern> active = new ArrayList<>();
+    List<FinderPattern> finishedConfirmed = new ArrayList<>();
+    for (FinderPattern center : possibleCenters) {
+      // aboutEquals requires |centerI - y| <= newMod <= max(2*m, m+1) and crossCheckVertical
+      // bounds i - centerI < 3.15 * newMod, so currentRow - y > 9*m + 5 cannot match any future row.
+      if (currentRow - center.getY() <= 9.0f * center.getEstimatedModuleSize() + 5.0f) {
+        active.add(center);
+      } else if (center.getCount() >= CENTER_QUORUM) {
+        finishedConfirmed.add(center);
+      }
+    }
+    if (finishedConfirmed.size() > MAX_CONFIRMED_CANDIDATES) {
+      Collections.sort(finishedConfirmed, COUNT_COMPARATOR);
+      finishedConfirmed.subList(MAX_CONFIRMED_CANDIDATES, finishedConfirmed.size()).clear();
+    }
+    possibleCenters.clear();
+    possibleCenters.addAll(finishedConfirmed);
+    possibleCenters.addAll(active);
+    int updatedConfirmed = finishedConfirmed.size();
+    for (FinderPattern center : active) {
+      if (center.getCount() >= CENTER_QUORUM) {
+        updatedConfirmed++;
+      }
+    }
+    confirmedCount = updatedConfirmed;
+    nextPruneSize = Math.max(INITIAL_PRUNE_THRESHOLD, possibleCenters.size() * 2);
   }
 
   /**
@@ -553,8 +604,7 @@ public class FinderPatternFinder {
    *         down in the image.
    */
   private int findRowSkip() {
-    int max = possibleCenters.size();
-    if (max <= 1) {
+    if (confirmedCount < 2) {
       return 0;
     }
     ResultPoint firstConfirmedCenter = null;
@@ -583,20 +633,23 @@ public class FinderPatternFinder {
    *         candidates is "pretty similar"
    */
   private boolean haveMultiplyConfirmedCenters() {
-    int confirmedCount = 0;
+    if (confirmedCount < 3) {
+      return false;
+    }
+    int confirmedFound = 0;
     float totalModuleSize = 0.0f;
     int max = possibleCenters.size();
     FinderPattern[] confirmed = new FinderPattern[3];
     for (FinderPattern pattern : possibleCenters) {
       if (pattern.getCount() >= CENTER_QUORUM) {
-        if (confirmedCount < 3) {
-          confirmed[confirmedCount] = pattern;
+        if (confirmedFound < 3) {
+          confirmed[confirmedFound] = pattern;
         }
-        confirmedCount++;
+        confirmedFound++;
         totalModuleSize += pattern.getEstimatedModuleSize();
       }
     }
-    if (confirmedCount < 3) {
+    if (confirmedFound < 3) {
       return false;
     }
     // OK, we have at least 3 confirmed centers, but, it's possible that one is a "false positive"
@@ -614,7 +667,7 @@ public class FinderPatternFinder {
     // Three patterns that cannot be the corners of a QR code are not the answer either: one of
     // them is a pattern inside the data. With exactly 3 confirmed centers, nothing else can
     // replace it, so keep scanning for the real corner.
-    return confirmedCount > 3 || isPlausibleTriangle(confirmed[0], confirmed[1], confirmed[2]);
+    return confirmedFound > 3 || isPlausibleTriangle(confirmed[0], confirmed[1], confirmed[2]);
   }
 
   /**
@@ -651,13 +704,13 @@ public class FinderPatternFinder {
       throw NotFoundException.getNotFoundInstance();
     }
 
-    int confirmedCount = 0;
+    int confirmedFound = 0;
     for (FinderPattern pattern : possibleCenters) {
       if (pattern.getCount() >= CENTER_QUORUM) {
-        confirmedCount++;
+        confirmedFound++;
       }
     }
-    if (confirmedCount >= 3 || startSize > MAX_UNCONFIRMED_CANDIDATES) {
+    if (confirmedFound >= 3 || pruned || startSize > MAX_UNCONFIRMED_CANDIDATES) {
       for (Iterator<FinderPattern> it = possibleCenters.iterator(); it.hasNext();) {
         if (it.next().getCount() < CENTER_QUORUM) {
           it.remove();

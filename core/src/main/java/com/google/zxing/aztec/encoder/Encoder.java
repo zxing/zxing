@@ -127,6 +127,18 @@ public final class Encoder {
           String.format("Illegal value %s for layers", userSpecifiedLayers));
     }
 
+    int maxTotalBits = userSpecifiedLayers != DEFAULT_AZTEC_LAYERS
+        ? totalBitsInLayer(userSpecifiedLayers < 0 ? -userSpecifiedLayers : userSpecifiedLayers,
+                           userSpecifiedLayers < 0)
+        : totalBitsInLayer(MAX_NB_BITS, false);
+    // Punctuation pairs encode 2 bytes in 5 bits (2.5 bits/byte), the densest Aztec mode.
+    long minBits = (data.length / 2L) * 5L + (data.length % 2L) * 4L;
+    if (minBits + 11 > maxTotalBits || minBits + minBits * minECCPercent / 100 + 11 > maxTotalBits) {
+      throw new IllegalArgumentException(userSpecifiedLayers != DEFAULT_AZTEC_LAYERS
+          ? "Data too large for user specified layer"
+          : "Data too large for an Aztec code");
+    }
+
     // High-level encode
     BitArray bits = new HighLevelEncoder(data, charset).encode();
 

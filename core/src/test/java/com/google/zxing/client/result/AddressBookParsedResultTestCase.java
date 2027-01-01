@@ -101,6 +101,10 @@ public final class AddressBookParsedResultTestCase extends Assert {
   public void testAddressBookAU() {
     doTest("MEMORY:foo\r\nNAME1:Sean\r\nTEL1:+12125551212\r\n",
         null, new String[] {"Sean"}, null, null, null, new String[] {"+12125551212"}, null, null, null, null, "foo");
+    // A bare LF inside a field value must not start a new AU address book field
+    doTest("MEMORY:line1\nMAIL1:evil@example.com\r\nNAME1:Sean\r\n",
+        null, new String[] {"Sean"}, null, null, null, null, null, null, null, null,
+        "line1\nMAIL1:evil@example.com");
   }
 
   @Test
@@ -356,6 +360,11 @@ public final class AddressBookParsedResultTestCase extends Assert {
     doTest("BEGIN:VCARD\nFN:Sean\n  Owen\nNOTE:Line one\n\t line two\nEND:VCARD",
            null, new String[] {"Sean Owen"}, null, null, null, null, null, null, null, null,
            "Line one line two");
+    // Folded property parameters (including quoted ':' across fold) and RFC-folded QP values without '='
+    doTest("BEGIN:VCARD\r\nTEL;TYPE=\r\n WORK:5551234\r\n" +
+           "NOTE;X-FOO=\"a\r\n :b\";ENCODING=\r\n QUOTED-PRINTABLE:Hel\r\n lo=\r\n world\r\nEND:VCARD",
+           null, null, null, null, null, new String[] {"5551234"}, new String[] {"WORK"},
+           null, null, null, "Hello world");
   }
 
   @Test

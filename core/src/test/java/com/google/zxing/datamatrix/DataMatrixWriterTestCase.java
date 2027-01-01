@@ -29,6 +29,7 @@ import com.google.zxing.ResultMetadataType;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.datamatrix.encoder.HighLevelEncoder;
+import com.google.zxing.datamatrix.encoder.MinimalEncoder;
 import com.google.zxing.datamatrix.encoder.SymbolShapeHint;
 import com.google.zxing.oned.Code128Writer;
 import com.google.zxing.qrcode.QRCodeWriter;
@@ -505,6 +506,8 @@ public final class DataMatrixWriterTestCase extends Assert {
     } catch (IllegalArgumentException expected) {
       // expected
     }
+    assertThrows(IllegalArgumentException.class, () -> MinimalEncoder.encodeHighLevel(macro3123 + "0"));
+    assertThrows(IllegalArgumentException.class, () -> MinimalEncoder.encodeHighLevel("a\uD83D"));
   }
 
   private static BinaryBitmap toBitmap(BitMatrix matrix) {

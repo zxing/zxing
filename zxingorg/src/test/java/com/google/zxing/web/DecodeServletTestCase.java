@@ -79,6 +79,21 @@ public final class DecodeServletTestCase extends Assert {
     assertEquals(MediaType.PLAIN_TEXT_UTF_8.toString(), response.getContentType());
     assertEquals("--error-correction_level\n", response.getContentAsString());
 
+    // Case-insensitive MIME/BASE64 is accepted; missing ';' before base64, is rejected
+    MockHttpServletRequest upperRequest = new MockHttpServletRequest();
+    upperRequest.setParameter("u", IMAGE_DATA_URI.replace("data:image/png;base64,", "DATA:IMAGE/PNG;BASE64,"));
+    upperRequest.setParameter("full", "false");
+    MockHttpServletResponse upperResponse = new MockHttpServletResponse();
+    servlet.doGet(upperRequest, upperResponse);
+    assertEquals(HttpServletResponse.SC_OK, upperResponse.getStatus());
+    assertEquals("--error-correction_level\n", upperResponse.getContentAsString());
+
+    MockHttpServletRequest badTokenRequest = new MockHttpServletRequest();
+    badTokenRequest.setParameter("u", "data:image/x-base64,AAAA");
+    MockHttpServletResponse badTokenResponse = new MockHttpServletResponse();
+    servlet.doGet(badTokenRequest, badTokenResponse);
+    assertEquals(HttpServletResponse.SC_BAD_REQUEST, badTokenResponse.getStatus());
+
     servlet.destroy();
   }
 
@@ -157,6 +172,17 @@ public final class DecodeServletTestCase extends Assert {
       MockHttpServletResponse secondResponse = new MockHttpServletResponse();
       servlet.doGet(secondRequest, secondResponse);
       assertEquals(HttpServletResponse.SC_SERVICE_UNAVAILABLE, secondResponse.getStatus());
+
+      // POST must also fail fast with 503 before parsing/buffering multipart uploads
+      MockHttpServletRequest postRequest = new MockHttpServletRequest("POST", "/w/decode") {
+        @Override
+        public Collection<Part> getParts() {
+          throw new AssertionError("getParts() must not be called when concurrency limit is reached");
+        }
+      };
+      MockHttpServletResponse postResponse = new MockHttpServletResponse();
+      servlet.doPost(postRequest, postResponse);
+      assertEquals(HttpServletResponse.SC_SERVICE_UNAVAILABLE, postResponse.getStatus());
     } finally {
       release.countDown();
       first.join(5000);
@@ -184,7 +210,9 @@ public final class DecodeServletTestCase extends Assert {
     assertEquals("localhost", DecodeServlet.normalizeHost("LOCALHOST"));
     assertNull(DecodeServlet.normalizeHost("LOCALHOST."));
     assertNull(DecodeServlet.normalizeHost("example.com."));
+    assertNull(DecodeServlet.normalizeHost("[2001:4860:4860::8888%25eth0]"));
     assertEquals("::1", DecodeServlet.normalizeHost("[::1]"));
+    assertEquals("2001:4860:4860::8888", DecodeServlet.normalizeHost("[2001:4860:4860:0:0:0:0:8888]"));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.0.0.1")));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("127.1.2.3")));
     assertFalse(DecodeServlet.isPublicAddress(InetAddress.getByName("172.16.0.1")));
@@ -253,13 +281,21 @@ public final class DecodeServletTestCase extends Assert {
       assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "b.example.com", sharedIP));
       assertTrue(DecodeServlet.isAnyAddressBanned(tracker, "c.example.com", sharedIP));
 
-      // IP literal already tracked via normalizedHost should not be double-counted
+      // IP literal already tracked via normalizedHost should not be double-counted (IPv4 and IPv6)
       InetAddress[] literalIP = {InetAddress.getByName("9.9.9.9")};
       assertFalse(tracker.isBanned("9.9.9.9"));
       assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "9.9.9.9", literalIP));
       assertFalse(tracker.isBanned("9.9.9.9"));
       assertFalse(DecodeServlet.isAnyAddressBanned(tracker, "9.9.9.9", literalIP));
       assertTrue(tracker.isBanned("9.9.9.9"));
+
+      String ipv6Host = DecodeServlet.normalizeHost("[2001:4860:4860:0:0:0:0:8888]");
+      InetAddress[] literalIPv6 = {InetAddress.getByName("2001:4860:4860::8888")};
+      assertFalse(tracker.isBanned(ipv6Host));
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, ipv6Host, literalIPv6));
+      assertFalse(tracker.isBanned(ipv6Host));
+      assertFalse(DecodeServlet.isAnyAddressBanned(tracker, ipv6Host, literalIPv6));
+      assertTrue(tracker.isBanned(ipv6Host));
     } finally {
       timer.cancel();
     }

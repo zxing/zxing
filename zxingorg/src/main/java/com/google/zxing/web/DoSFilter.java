@@ -92,7 +92,7 @@ public abstract class DoSFilter implements Filter {
     return sourceAddrTracker.isBanned(canonicalizeAddress(request.getRemoteAddr()));
   }
 
-  private static String canonicalizeAddress(String address) {
+  static String canonicalizeAddress(String address) {
     if (address == null) {
       return null;
     }

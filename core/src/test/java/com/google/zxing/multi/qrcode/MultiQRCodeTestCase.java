@@ -168,16 +168,19 @@ public final class MultiQRCodeTestCase extends Assert {
     int qrModuleSize = 6;
     int qrPixelSize = qr.getWidth() * qrModuleSize;
     int width = 2000;
-    int height = qrPixelSize + 60;
+    int height = qrPixelSize + 90;
     BitMatrix matrix = new BitMatrix(width, height);
 
-    // Place > 100 confirmed decoys (moduleSize=2, count=2 under TRY_HARDER) before the QR code
-    for (int x = 4; x + 14 < width; x += 16) {
-      drawFinderPattern(matrix, x, 4, 2);
+    // Place > 300 confirmed decoys (moduleSize=2, count=2 under TRY_HARDER) before the QR code
+    // so both online stale-center pruning and final top-count retention are exercised
+    for (int y = 4; y <= 36; y += 16) {
+      for (int x = 4; x + 14 < width; x += 16) {
+        drawFinderPattern(matrix, x, y, 2);
+      }
     }
 
     int qrLeft = 16;
-    int qrTop = 30;
+    int qrTop = 60;
     for (int y = 0; y < qr.getHeight(); y++) {
       for (int x = 0; x < qr.getWidth(); x++) {
         if (qr.get(x, y)) {
@@ -206,7 +209,8 @@ public final class MultiQRCodeTestCase extends Assert {
     Result[] results = new QRCodeMultiReader().decodeMultiple(bitmap, hints);
     assertEquals(1, results.length);
     assertEquals(payload, results[0].getText());
-    assertTrue("Expected > 100 candidates so cap is exercised, got " + foundPoints.get(), foundPoints.get() > 100);
+    assertTrue("Expected > 300 candidates so pruning and cap are exercised, got " + foundPoints.get(),
+        foundPoints.get() > 300);
   }
 
   private static void drawFinderPattern(BitMatrix matrix, int left, int top, int moduleSize) {
