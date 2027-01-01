@@ -81,13 +81,17 @@ public final class CommandLineRunner {
     int successful = 0;    
     if (numThreads > 1) {
       ExecutorService executor = Executors.newFixedThreadPool(numThreads);
-      Collection<Future<Integer>> futures = new ArrayList<>(numThreads);
-      for (int x = 0; x < numThreads; x++) {
-        futures.add(executor.submit(new DecodeWorker(config, syncInputs)));
-      }
-      executor.shutdown();
-      for (Future<Integer> future : futures) {
-        successful += future.get();
+      try {
+        Collection<Future<Integer>> futures = new ArrayList<>(numThreads);
+        for (int x = 0; x < numThreads; x++) {
+          futures.add(executor.submit(new DecodeWorker(config, syncInputs)));
+        }
+        executor.shutdown();
+        for (Future<Integer> future : futures) {
+          successful += future.get();
+        }
+      } finally {
+        executor.shutdownNow();
       }
     } else {
       successful += new DecodeWorker(config, syncInputs).call();

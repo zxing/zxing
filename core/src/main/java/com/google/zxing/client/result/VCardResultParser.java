@@ -147,7 +147,57 @@ public final class VCardResultParser extends ResultParser {
       int contentEnd = lineContentEnd(rawText, i, nl, max);
       int pos = nl < 0 ? max : nl + 1;
 
-      Header header = parseHeader(rawText, i, contentEnd);
+      String lineText = rawText;
+      int lineStart = i;
+      int lineEnd = contentEnd;
+      Header header = parseHeader(lineText, lineStart, lineEnd);
+      if (header == null && pos < max && isFoldWhitespace(rawText.charAt(pos)) &&
+          lineStart < lineEnd && isNameChar(rawText.charAt(lineStart))) {
+        // RFC 5545/6350 allows line folding anywhere, including inside property parameters before ':'.
+        StringBuilder folded = new StringBuilder();
+        folded.append(rawText, lineStart, lineEnd);
+        int colonScan = 0;
+        int quoteSearchFrom = -1;
+        boolean foundColon = false;
+        while (!foundColon && pos < max && isFoldWhitespace(rawText.charAt(pos))) {
+          int nextStart = pos + 1;
+          int nextNl = rawText.indexOf('\n', nextStart);
+          int nextEnd = lineContentEnd(rawText, nextStart, nextNl, max);
+          folded.append(rawText, nextStart, nextEnd);
+          pos = nextNl < 0 ? max : nextNl + 1;
+          while (colonScan < folded.length()) {
+            char c = folded.charAt(colonScan);
+            if (c == ':') {
+              foundColon = true;
+              break;
+            }
+            if (c == '"' && colonScan > 0 &&
+                (folded.charAt(colonScan - 1) == '=' || folded.charAt(colonScan - 1) == ',')) {
+              int searchStart = quoteSearchFrom >= 0 ? quoteSearchFrom : colonScan + 1;
+              int close = folded.indexOf("\"", searchStart);
+              if (close < 0) {
+                quoteSearchFrom = folded.length();
+                break;
+              }
+              if (close + 1 >= folded.length()) {
+                quoteSearchFrom = close;
+                break;
+              }
+              quoteSearchFrom = -1;
+              char after = folded.charAt(close + 1);
+              if (after == ';' || after == ',' || after == ':') {
+                colonScan = close + 1;
+                continue;
+              }
+            }
+            colonScan++;
+          }
+        }
+        lineText = folded.toString();
+        lineStart = 0;
+        lineEnd = lineText.length();
+        header = parseHeader(lineText, lineStart, lineEnd);
+      }
       if (header == null) {
         i = pos;
         continue;
@@ -185,12 +235,10 @@ public final class VCardResultParser extends ResultParser {
       }
 
       String rawValue;
-      int segStart = header.valueStart;
-      int segEnd = contentEnd;
       if (!quotedPrintable) {
         if (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
           StringBuilder valueBuf = new StringBuilder();
-          valueBuf.append(rawText, segStart, segEnd);
+          valueBuf.append(lineText, header.valueStart, lineEnd);
           while (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
             int nextStart = pos + 1;
             int nextNl = rawText.indexOf('\n', nextStart);
@@ -200,23 +248,40 @@ public final class VCardResultParser extends ResultParser {
           }
           rawValue = valueBuf.toString();
         } else {
-          rawValue = rawText.substring(segStart, segEnd);
+          rawValue = lineText.substring(header.valueStart, lineEnd);
         }
       } else {
-        // QP continuations are contiguous slices of rawText; decodeQuotedPrintable skips \r and \n.
-        int finalEnd = segEnd;
+        // QP soft line breaks (=\r?\n) keep leading whitespace on the next line as data;
+        // RFC folds (\r?\n[ \t] without trailing '=') drop the single fold whitespace char.
+        StringBuilder valueBuf = null;
+        String segText = lineText;
+        int segStart = header.valueStart;
+        int segEnd = lineEnd;
         while (pos < max) {
-          boolean softBreak = segEnd > segStart && rawText.charAt(segEnd - 1) == '=';
+          boolean softBreak = segEnd > segStart && segText.charAt(segEnd - 1) == '=';
           if (!softBreak && !isFoldWhitespace(rawText.charAt(pos))) {
             break;
           }
-          int nextNl = rawText.indexOf('\n', pos);
-          segStart = pos;
-          segEnd = lineContentEnd(rawText, pos, nextNl, max);
-          finalEnd = segEnd;
+          int nextStart = softBreak ? pos : pos + 1;
+          int nextNl = rawText.indexOf('\n', nextStart);
+          int nextEnd = lineContentEnd(rawText, nextStart, nextNl, max);
+          if (valueBuf == null && (!softBreak || lineText != rawText)) {
+            valueBuf = new StringBuilder();
+            valueBuf.append(lineText, header.valueStart, segEnd);
+          }
+          if (valueBuf != null) {
+            if (softBreak) {
+              // Preserve soft-break marker so decodeQuotedPrintable skips '=' + '\n'
+              valueBuf.append('\n');
+            }
+            valueBuf.append(rawText, nextStart, nextEnd);
+          }
+          segText = rawText;
+          segStart = nextStart;
+          segEnd = nextEnd;
           pos = nextNl < 0 ? max : nextNl + 1;
         }
-        rawValue = rawText.substring(header.valueStart, finalEnd);
+        rawValue = valueBuf != null ? valueBuf.toString() : lineText.substring(header.valueStart, segEnd);
       }
 
       properties.add(new Property(header.name, metadata, rawValue,
@@ -274,15 +339,34 @@ public final class VCardResultParser extends ResultParser {
       if (c == ':') {
         return j;
       }
-      if (c == '"' && j > start && (line.charAt(j - 1) == '=' || line.charAt(j - 1) == ',')) {
-        int close = line.indexOf('"', j + 1);
-        if (close >= 0 && close + 1 < end) {
-          char after = line.charAt(close + 1);
-          if (after == ';' || after == ',' || after == ':') {
-            j = close;
-          }
+      if (c == '"') {
+        int close = findClosingQuote(line, j, end, true);
+        if (close >= 0) {
+          j = close;
         }
       }
+    }
+    return -1;
+  }
+
+  private static int findClosingQuote(String s, int quotePos, int end, boolean allowColon) {
+    if (quotePos <= 0) {
+      return -1;
+    }
+    char before = s.charAt(quotePos - 1);
+    if (before != '=' && before != ',') {
+      return -1;
+    }
+    int close = s.indexOf('"', quotePos + 1);
+    if (close < 0 || close >= end) {
+      return -1;
+    }
+    if (close + 1 == end) {
+      return allowColon ? -1 : close;
+    }
+    char after = s.charAt(close + 1);
+    if (after == ';' || after == ',' || (allowColon && after == ':')) {
+      return close;
     }
     return -1;
   }
@@ -377,12 +461,9 @@ public final class VCardResultParser extends ResultParser {
         parameter.setLength(0);
         continue;
       }
-      if (c == '"' && i > 0 && (parameters.charAt(i - 1) == '=' || parameters.charAt(i - 1) == ',')) {
-        int close = parameters.indexOf('"', i + 1);
-        if (close >= 0 &&
-            (close + 1 == parameters.length() ||
-             parameters.charAt(close + 1) == ';' ||
-             parameters.charAt(close + 1) == ',')) {
+      if (c == '"') {
+        int close = findClosingQuote(parameters, i, parameters.length(), false);
+        if (close >= 0) {
           parameter.append(parameters, i + 1, close);
           i = close;
           continue;
@@ -570,14 +651,9 @@ public final class VCardResultParser extends ResultParser {
   private static String formatName(String rawName, boolean quotedPrintable, String charset) {
     List<String> parts = splitUnescaped(rawName, ';', 5);
     Pattern unescapePattern = quotedPrintable ? QP_SEMICOLON_ESCAPES : VCARD_ESCAPES;
+    String[] decoded = decodeParts(parts, quotedPrintable, charset, unescapePattern);
     String[] components = new String[5];
-    for (int i = 0; i < parts.size(); i++) {
-      String part = parts.get(i);
-      if (quotedPrintable) {
-        part = decodeQuotedPrintable(part, charset);
-      }
-      components[i] = unescape(part, unescapePattern);
-    }
+    System.arraycopy(decoded, 0, components, 0, decoded.length);
     StringBuilder newName = new StringBuilder(100);
     maybeAppendComponent(components, 3, newName);
     maybeAppendComponent(components, 1, newName);
@@ -608,14 +684,7 @@ public final class VCardResultParser extends ResultParser {
         continue;
       }
       Pattern unescapePattern = prop.quotedPrintable ? QP_COMMA_ESCAPES : VCARD_ESCAPES;
-      String[] result = new String[parts.size()];
-      for (int i = 0; i < parts.size(); i++) {
-        String part = parts.get(i);
-        if (prop.quotedPrintable) {
-          part = decodeQuotedPrintable(part, prop.quotedPrintableCharset);
-        }
-        result[i] = unescape(part, unescapePattern);
-      }
+      String[] result = decodeParts(parts, prop.quotedPrintable, prop.quotedPrintableCharset, unescapePattern);
       if (result.length == 1 && result[0].isEmpty()) {
         continue;
       }
@@ -624,20 +693,31 @@ public final class VCardResultParser extends ResultParser {
     return null;
   }
 
+  private static String[] decodeParts(List<String> parts,
+                                      boolean quotedPrintable,
+                                      String charset,
+                                      Pattern unescapePattern) {
+    String[] result = new String[parts.size()];
+    for (int i = 0; i < parts.size(); i++) {
+      String part = parts.get(i);
+      if (quotedPrintable) {
+        part = decodeQuotedPrintable(part, charset);
+      }
+      result[i] = unescape(part, unescapePattern);
+    }
+    return result;
+  }
+
   private static List<String> splitUnescaped(String value, char delimiter, int maxParts) {
     List<String> parts = new ArrayList<>();
     int start = 0;
-    boolean escaped = false;
-    for (int i = 0; i < value.length() && parts.size() < maxParts - 1; i++) {
-      char c = value.charAt(i);
-      if (escaped) {
-        escaped = false;
-      } else if (c == '\\') {
-        escaped = true;
-      } else if (c == delimiter) {
-        parts.add(value.substring(start, i));
-        start = i + 1;
+    while (parts.size() < maxParts - 1) {
+      int next = indexOfUnescaped(value, delimiter, start);
+      if (next < 0) {
+        break;
       }
+      parts.add(value.substring(start, next));
+      start = next + 1;
     }
     parts.add(value.substring(start));
     return parts;

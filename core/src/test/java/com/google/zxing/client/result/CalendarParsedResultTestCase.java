@@ -486,6 +486,17 @@ public final class CalendarParsedResultTestCase extends Assert {
     assertTrue("Expected formatted start date: " + startOnlyLines[1], startOnlyLines[1].contains("1969"));
   }
 
+  @Test
+  public void testVEventFoldedHeaderParameters() {
+    doTest(
+        "BEGIN:VEVENT\r\n" +
+        "SUMMARY:Meeting\r\n" +
+        "DTSTART;TZID=America/\r\n" +
+        " New_York:20240501T120000\r\n" +
+        "END:VEVENT",
+        null, "Meeting", null, "20240501T160000Z", null);
+  }
+
   private static void doTest(String contents,
                              String description,
                              String summary,

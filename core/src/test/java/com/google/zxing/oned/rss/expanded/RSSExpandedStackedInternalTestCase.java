@@ -202,6 +202,19 @@ public final class RSSExpandedStackedInternalTestCase extends Assert {
     reader.getRows().add(new ExpandedRow(Collections.singletonList(makePair(2, 0, 0, 0, 0)), 1, false));
     assertNull(reader.checkRows(false));
     assertNull(reader.checkRows(true));
+
+    // Pre-storing an opposite-parity row with identical pairs must not prevent storing the even-started row
+    List<ExpandedPair> evenPairs = reader.getRows().get(0).getPairs();
+    reader.reset();
+    reader.getRows().add(new ExpandedRow(evenPairs, 0, false));
+    try {
+      reader.decodeRow(0, row, null);
+      fail();
+    } catch (NotFoundException expected) {
+      // ok
+    }
+    assertEquals(2, reader.getRows().size());
+    assertTrue(reader.getRows().get(1).isStartFromEven());
   }
 
   private static ExpandedPair makePair(int finderValue, int leftVal, int leftCs, int rightVal, int rightCs) {

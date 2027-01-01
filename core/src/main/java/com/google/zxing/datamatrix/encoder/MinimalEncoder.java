@@ -73,11 +73,6 @@ public final class MinimalEncoder {
   static final char[] C40_SHIFT2_CHARS = {'!', '"', '#', '$', '%', '&', '\'', '(', ')', '*',  '+', ',', '-', '.', '/',
                                           ':', ';', '<', '=', '>', '?',  '@', '[', '\\', ']', '^', '_' };
 
-  // Largest ECC 200 symbol (144x144) holds 1558 data codewords; after the 1-codeword mode latch,
-  // at most (1558 - 1) / 2 = 778 C40/Text words (2334 thirds) can fit in any symbol.
-  private static final int MAX_C40_THIRDS = ((1558 - 1) / 2) * 3;
-
-
   private MinimalEncoder() {
   }
 
@@ -151,6 +146,7 @@ public final class MinimalEncoder {
                                        SymbolShapeHint shape,
                                        Dimension minSize,
                                        Dimension maxSize) {
+    SymbolInfo.checkMaxInputLength(msg);
     int macroId = 0;
     if (fnc1 < 0) {
       if (msg.startsWith(HighLevelEncoder.MACRO_05_HEADER) && msg.endsWith(HighLevelEncoder.MACRO_TRAILER)) {
@@ -191,6 +187,9 @@ public final class MinimalEncoder {
     if (fnc1 > 0 && !input.isEmpty() && input.charAt(0) == fnc1) {
       input = input.substring(1);
     }
+    if (!StandardCharsets.UTF_8.newEncoder().canEncode(input)) {
+      throw new IllegalArgumentException("Input contains unpaired UTF-16 surrogate");
+    }
     return encodeMinimally(new Input(input, priorityCharset, fnc1, shape, minSize, maxSize, macroId)).getBytes();
   }
 
@@ -210,6 +209,8 @@ public final class MinimalEncoder {
    *  is filled  with 0 (Shift 1) in this case).
    */
   static int getNumberOfC40Words(Input input, int from, boolean c40,int[] characterLength) {
+    // After the 1-codeword mode latch, at most (maxCapacity - 1) / 2 C40/Text words can fit.
+    int maxC40Thirds = (Math.max(0, SymbolInfo.getMaxDataCapacity() - 1) / 2) * 3;
     int thirdsCount = 0;
     for (int i = from; i < input.length(); i++) {
       if (input.isECI(i)) {
@@ -235,7 +236,7 @@ public final class MinimalEncoder {
         }
       }
 
-      if (thirdsCount > MAX_C40_THIRDS) {
+      if (thirdsCount > maxC40Thirds) {
         characterLength[0] = 0;
         return 0;
       }

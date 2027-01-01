@@ -82,7 +82,7 @@ public final class AddressBookDoCoMoResultParser extends AbstractDoCoMoResultPar
   }
 
   private static String parseName(String rawName) {
-    int comma = findUnescapedComma(rawName);
+    int comma = indexOfUnescaped(rawName, ',', 0);
     if (comma >= 0) {
       // Format may be last,first; switch it around before unescaping so \, stays literal
       String last = unescapeBackslash(rawName.substring(0, comma)).trim();
@@ -96,21 +96,6 @@ public final class AddressBookDoCoMoResultParser extends AbstractDoCoMoResultPar
       return first + ' ' + last;
     }
     return unescapeBackslash(rawName).trim();
-  }
-
-  private static int findUnescapedComma(String s) {
-    boolean escaped = false;
-    for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
-      if (escaped) {
-        escaped = false;
-      } else if (c == '\\') {
-        escaped = true;
-      } else if (c == ',') {
-        return i;
-      }
-    }
-    return -1;
   }
 
 }

@@ -60,4 +60,9 @@ public final class ImageReaderTestCase extends Assert {
     ImageReader.readImage(new URI("data:image/png;base64,bm90IGFuIGltYWdl"));
   }
 
+  @Test(expected = IOException.class)
+  public void testMissingSemicolonBeforeBase64DataURI() throws Exception {
+    ImageReader.readImage(new URI("data:image/x-base64,AAAA"));
+  }
+
 }

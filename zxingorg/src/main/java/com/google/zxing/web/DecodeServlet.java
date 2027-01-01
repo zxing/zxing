@@ -36,6 +36,7 @@ import com.google.common.io.ByteStreams;
 import com.google.common.io.CountingInputStream;
 import com.google.common.io.Resources;
 import com.google.common.net.HttpHeaders;
+import com.google.common.net.InetAddresses;
 import com.google.common.net.MediaType;
 
 import java.awt.image.BufferedImage;
@@ -70,12 +71,13 @@ import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -127,7 +129,8 @@ public final class DecodeServlet extends HttpServlet {
   // No real reason to deal with more than ~32 megapixels
   private static final int MAX_PIXELS = 1 << 25;
   private static final int MAX_REDIRECTS = 5;
-  private static final String BASE64_TOKEN = "base64,";
+  private static final String IMAGE_MIME_PREFIX = "image/";
+  private static final String BASE64_TOKEN = ";base64,";
   private static final int DEFAULT_MAX_CONCURRENT =
       Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
   private static final int DEFAULT_TIMEOUT_SEC = 10;
@@ -148,6 +151,7 @@ public final class DecodeServlet extends HttpServlet {
   private Collection<String> blockedURLSubstrings;
   private Timer timer;
   private DoSTracker destHostTracker;
+  private Semaphore concurrencyLimit;
   private ExecutorService executorService;
   private HttpClient httpClient;
   private int timeoutSec;
@@ -184,8 +188,9 @@ public final class DecodeServlet extends HttpServlet {
     int maxConcurrent = maxConcurrentParam == null
         ? DEFAULT_MAX_CONCURRENT
         : Integer.parseInt(maxConcurrentParam);
+    concurrencyLimit = new Semaphore(maxConcurrent);
     ThreadPoolExecutor pool = new ThreadPoolExecutor(
-        maxConcurrent, maxConcurrent, 60L, TimeUnit.SECONDS, new SynchronousQueue<>());
+        maxConcurrent, maxConcurrent, 60L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(maxConcurrent));
     pool.allowCoreThreadTimeOut(true);
     executorService = pool;
 
@@ -551,11 +556,11 @@ public final class DecodeServlet extends HttpServlet {
     if (normalized.startsWith("[") && normalized.endsWith("]")) {
       normalized = normalized.substring(1, normalized.length() - 1);
     }
-    // Reject trailing dots so the host validated in DNS matches what HttpURLConnection resolves
-    if (normalized.isEmpty() || normalized.endsWith(".")) {
+    // Reject trailing dots (so DNS cache keys match HttpClient) and IPv6 zone/scope IDs
+    if (normalized.isEmpty() || normalized.endsWith(".") || normalized.indexOf('%') >= 0) {
       return null;
     }
-    return normalized.toLowerCase(Locale.ROOT);
+    return DoSFilter.canonicalizeAddress(normalized).toLowerCase(Locale.ROOT);
   }
 
   private static InetAddress[] resolveAllowedAddresses(String host) {
@@ -582,7 +587,7 @@ public final class DecodeServlet extends HttpServlet {
   static boolean isAnyAddressBanned(DoSTracker tracker, String normalizedHost, InetAddress[] addresses) {
     Set<String> seen = addresses.length > 1 ? new HashSet<>(addresses.length) : null;
     for (InetAddress address : addresses) {
-      String hostAddress = address.getHostAddress();
+      String hostAddress = InetAddresses.toAddrString(address);
       if (hostAddress.equals(normalizedHost)) {
         continue;
       }
@@ -647,14 +652,17 @@ public final class DecodeServlet extends HttpServlet {
 
   private static byte[] decodeDataURI(URI uri) throws IOException {
     String uriString = uri.getSchemeSpecificPart();
-    if (uriString == null || !uriString.toLowerCase(Locale.ROOT).startsWith("image/")) {
+    if (uriString == null ||
+        !uriString.regionMatches(true, 0, IMAGE_MIME_PREFIX, 0, IMAGE_MIME_PREFIX.length())) {
       throw new IOException("Unsupported data URI MIME type");
     }
-    int base64Start = uriString.indexOf(BASE64_TOKEN);
-    if (base64Start < 0) {
+    int comma = uriString.indexOf(',');
+    int base64Start = comma + 1 - BASE64_TOKEN.length();
+    if (base64Start <= IMAGE_MIME_PREFIX.length() ||
+        !uriString.regionMatches(true, base64Start, BASE64_TOKEN, 0, BASE64_TOKEN.length())) {
       throw new IOException("Unsupported data URI encoding");
     }
-    String base64Data = uriString.substring(base64Start + BASE64_TOKEN.length());
+    String base64Data = uriString.substring(comma + 1);
     if (base64Data.length() > MAX_BASE64_LENGTH) {
       throw new IllegalArgumentException("Data URI exceeds maximum size");
     }
@@ -668,65 +676,102 @@ public final class DecodeServlet extends HttpServlet {
   @Override
   protected void doPost(HttpServletRequest request, HttpServletResponse response)
       throws ServletException, IOException {
-    Collection<Part> parts;
+    // Reject before reading multipart uploads so concurrent POSTs cannot buffer unbounded heap when busy
+    if (!concurrencyLimit.tryAcquire()) {
+      writePlainMessage(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Server busy");
+      return;
+    }
+    boolean submitted = false;
     try {
-      parts = request.getParts();
-    } catch (Exception e) {
-      // Includes IOException, InvalidContentTypeException, other parsing IllegalStateException
-      log.info(e.toString());
-      errorResponse(request, response, "badimage");
-      return;
-    }
-    Part fileUploadPart = null;
-    Part fallbackPart = null;
-    for (Part part : parts) {
-      if (part.getSubmittedFileName() != null) {
-        fileUploadPart = part;
-        break;
+      Collection<Part> parts;
+      try {
+        parts = request.getParts();
+      } catch (Exception e) {
+        // Includes IOException, InvalidContentTypeException, other parsing IllegalStateException
+        log.info(e.toString());
+        errorResponse(request, response, "badimage");
+        return;
       }
-      if (fallbackPart == null && "f".equals(part.getName())) {
-        fallbackPart = part;
+      Part fileUploadPart = null;
+      Part fallbackPart = null;
+      for (Part part : parts) {
+        if (part.getSubmittedFileName() != null) {
+          fileUploadPart = part;
+          break;
+        }
+        if (fallbackPart == null && "f".equals(part.getName())) {
+          fallbackPart = part;
+        }
+      }
+      if (fileUploadPart == null) {
+        fileUploadPart = fallbackPart;
+      }
+      if (fileUploadPart == null) {
+        log.info("File upload was not multipart");
+        errorResponse(request, response, "badimage");
+        return;
+      }
+      if (fileUploadPart.getSize() > MAX_IMAGE_SIZE) {
+        log.info("Uploaded file exceeds maximum image size");
+        errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+        return;
+      }
+      byte[] uploadBytes;
+      try (InputStream is = fileUploadPart.getInputStream()) {
+        uploadBytes = ByteStreams.toByteArray(ByteStreams.limit(is, MAX_IMAGE_SIZE + 1));
+      }
+      if (uploadBytes.length > MAX_IMAGE_SIZE) {
+        log.info("Uploaded file exceeds maximum image size");
+        errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
+        return;
+      }
+      log.info("Decoding uploaded file " + fileUploadPart.getSubmittedFileName());
+      submitted = true;
+      executeWithPermit(() -> {
+        try (InputStream is = new ByteArrayInputStream(uploadBytes)) {
+          return processStream(is);
+        }
+      }, request, response);
+    } finally {
+      if (!submitted) {
+        concurrencyLimit.release();
       }
     }
-    if (fileUploadPart == null) {
-      fileUploadPart = fallbackPart;
-    }
-    if (fileUploadPart == null) {
-      log.info("File upload was not multipart");
-      errorResponse(request, response, "badimage");
-      return;
-    }
-    if (fileUploadPart.getSize() > MAX_IMAGE_SIZE) {
-      log.info("Uploaded file exceeds maximum image size");
-      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-      return;
-    }
-    byte[] uploadBytes;
-    try (InputStream is = fileUploadPart.getInputStream()) {
-      uploadBytes = ByteStreams.toByteArray(ByteStreams.limit(is, MAX_IMAGE_SIZE + 1));
-    }
-    if (uploadBytes.length > MAX_IMAGE_SIZE) {
-      log.info("Uploaded file exceeds maximum image size");
-      errorResponse(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
-      return;
-    }
-    log.info("Decoding uploaded file " + fileUploadPart.getSubmittedFileName());
-    executeWithTimeout(() -> {
-      try (InputStream is = new ByteArrayInputStream(uploadBytes)) {
-        return processStream(is);
-      }
-    }, request, response);
   }
 
   void executeWithTimeout(Callable<DecodeOutcome> task,
                           HttpServletRequest request,
                           HttpServletResponse response) throws ServletException, IOException {
-    Future<DecodeOutcome> future;
+    if (!concurrencyLimit.tryAcquire()) {
+      writePlainMessage(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Server busy");
+      return;
+    }
+    executeWithPermit(task, request, response);
+  }
+
+  private void executeWithPermit(Callable<DecodeOutcome> task,
+                                 HttpServletRequest request,
+                                 HttpServletResponse response) throws ServletException, IOException {
+    FutureTask<DecodeOutcome> future;
+    boolean submitted = false;
     try {
-      future = executorService.submit(task);
+      FutureTask<DecodeOutcome> ft = new FutureTask<>(task);
+      executorService.execute(() -> {
+        try {
+          ft.run();
+        } finally {
+          concurrencyLimit.release();
+        }
+      });
+      future = ft;
+      submitted = true;
     } catch (RejectedExecutionException ree) {
       writePlainMessage(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Server busy");
       return;
+    } finally {
+      if (!submitted) {
+        concurrencyLimit.release();
+      }
     }
 
     DecodeOutcome outcome;

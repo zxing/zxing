@@ -259,9 +259,25 @@ public abstract class ResultParser {
     }
     char previous = s.charAt(pos - 1);
     if (endChar == '\r' && previous == '\n') {
-      return true;
+      return pos >= 2 && s.charAt(pos - 2) == '\r' &&
+          countPrecedingBackslashes(s, pos - 2) % 2 == 0;
     }
     return previous == endChar && countPrecedingBackslashes(s, pos - 1) % 2 == 0;
+  }
+
+  static int indexOfUnescaped(String s, char target, int start) {
+    boolean escaped = false;
+    for (int i = start; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == target) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   private static int countPrecedingBackslashes(CharSequence s, int pos) {

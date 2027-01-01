@@ -91,6 +91,17 @@ public class SymbolInfo {
     return max;
   }
 
+  static void checkMaxInputLength(String msg) {
+    // Each codeword encodes at most 2 digits, or 1 macro codeword replaces 9 header/trailer chars
+    // (leaving (maxCapacity - 1) * 2 + 9 = maxCapacity * 2 + 7 characters).
+    int maxCapacity = getMaxDataCapacity();
+    long maxInputLength = maxCapacity > 0 ? maxCapacity * 2L + 7L : 0L;
+    if (msg.length() > maxInputLength) {
+      throw new IllegalArgumentException(
+          "Can't find a symbol arrangement that matches the message. Data length: " + msg.length());
+    }
+  }
+
   public SymbolInfo(boolean rectangular, int dataCapacity, int errorCodewords,
                     int matrixWidth, int matrixHeight, int dataRegions) {
     this(rectangular, dataCapacity, errorCodewords, matrixWidth, matrixHeight, dataRegions,

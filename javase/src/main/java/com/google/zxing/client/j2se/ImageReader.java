@@ -31,7 +31,7 @@ import java.util.Base64;
 public final class ImageReader {
 
   private static final String IMAGE_MIME_PREFIX = "image/";
-  private static final String BASE64TOKEN = "base64,";
+  private static final String BASE64TOKEN = ";base64,";
   
   private ImageReader() {
   }
@@ -59,7 +59,8 @@ public final class ImageReader {
     }
     int comma = uriString.indexOf(',');
     int base64Start = comma + 1 - BASE64TOKEN.length();
-    if (comma < 0 || !uriString.regionMatches(true, base64Start, BASE64TOKEN, 0, BASE64TOKEN.length())) {
+    if (base64Start <= IMAGE_MIME_PREFIX.length() ||
+        !uriString.regionMatches(true, base64Start, BASE64TOKEN, 0, BASE64TOKEN.length())) {
       throw new IOException("Unsupported data URI encoding");
     }
     String base64Data = uriString.substring(comma + 1);

@@ -315,10 +315,10 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     while (insertPos < this.rows.size()) {
       ExpandedRow erow = this.rows.get(insertPos);
       if (erow.getRowNumber() > rowNumber) {
-        nextIsSame = erow.isEquivalent(this.pairs);
+        nextIsSame = erow.isEquivalent(this.pairs, this.startFromEven);
         break;
       }
-      prevIsSame = erow.isEquivalent(this.pairs);
+      prevIsSame = erow.isEquivalent(this.pairs, this.startFromEven);
       insertPos++;
     }
     if (nextIsSame || prevIsSame) {
@@ -330,7 +330,7 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     // Try to merge partial rows
 
     // Check whether the row is part of an already detected row
-    if (isPartialRow(this.pairs, this.rows)) {
+    if (isPartialRow(this.pairs, this.startFromEven, this.rows)) {
       return false;
     }
 
@@ -340,11 +340,11 @@ public final class RSSExpandedReader extends AbstractRSSReader {
     return true;
   }
 
-  // Remove all the rows that contains only specified pairs
+  // Remove all the rows that contain only a strict subset of the specified pairs
   private static void removePartialRows(Collection<ExpandedPair> pairs, Collection<ExpandedRow> rows) {
     for (Iterator<ExpandedRow> iterator = rows.iterator(); iterator.hasNext();) {
       ExpandedRow r = iterator.next();
-      if (r.getPairs().size() != pairs.size()) {
+      if (r.getPairs().size() < pairs.size()) {
         boolean allFound = true;
         for (ExpandedPair p : r.getPairs()) {
           if (!pairs.contains(p)) {
@@ -361,24 +361,25 @@ public final class RSSExpandedReader extends AbstractRSSReader {
   }
 
   // Returns true when one of the rows already contains all the pairs
-  private static boolean isPartialRow(Iterable<ExpandedPair> pairs, Iterable<ExpandedRow> rows) {
+  // (ignoring equal-size rows of opposite parity)
+  private static boolean isPartialRow(Collection<ExpandedPair> pairs,
+                                      boolean startFromEven,
+                                      Iterable<ExpandedRow> rows) {
     for (ExpandedRow r : rows) {
+      Collection<ExpandedPair> existingPairs = r.getPairs();
+      if (existingPairs.size() < pairs.size() ||
+          (existingPairs.size() == pairs.size() && r.isStartFromEven() != startFromEven)) {
+        continue;
+      }
       boolean allFound = true;
       for (ExpandedPair p : pairs) {
-        boolean found = false;
-        for (ExpandedPair pp : r.getPairs()) {
-          if (p.equals(pp)) {
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
+        if (!existingPairs.contains(p)) {
           allFound = false;
           break;
         }
       }
       if (allFound) {
-        // the row 'r' contain all the pairs from 'pairs'
+        // the row 'r' contains all the pairs from 'pairs'
         return true;
       }
     }

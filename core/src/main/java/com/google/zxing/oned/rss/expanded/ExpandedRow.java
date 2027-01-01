@@ -50,8 +50,8 @@ final class ExpandedRow {
     return this.startFromEven;
   }
 
-  boolean isEquivalent(List<ExpandedPair> otherPairs) {
-    return this.pairs.equals(otherPairs);
+  boolean isEquivalent(List<ExpandedPair> otherPairs, boolean startFromEven) {
+    return this.startFromEven == startFromEven && this.pairs.equals(otherPairs);
   }
 
   @Override
