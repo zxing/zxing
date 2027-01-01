@@ -92,7 +92,7 @@ public final class VCardResultParser extends ResultParser {
       return null;
     }
     List<Property> properties = parseProperties(rawText);
-    List<List<String>> names = matchVCardPrefixedField("FN", properties, true, false);
+    String[] names = toPrimaryValues(matchVCardPrefixedField("FN", properties, true, false));
     if (names == null) {
       // If no display names found, look for regular name fields and format them
       names = parseNames(properties);
@@ -115,7 +115,7 @@ public final class VCardResultParser extends ResultParser {
     if (geo != null && geo.length != 2) {
       geo = null;
     }
-    return new AddressBookParsedResult(toPrimaryValues(names),
+    return new AddressBookParsedResult(names,
                                        nicknames,
                                        null,
                                        toPrimaryValues(phoneNumbers),
@@ -144,44 +144,13 @@ public final class VCardResultParser extends ResultParser {
     int i = 0;
     while (i < max) {
       int nl = rawText.indexOf('\n', i);
-      int lineEnd = nl < 0 ? max : nl;
-      int contentEnd = (lineEnd > i && rawText.charAt(lineEnd - 1) == '\r') ? lineEnd - 1 : lineEnd;
-      int nextLineStart = nl < 0 ? max : nl + 1;
+      int contentEnd = lineContentEnd(rawText, i, nl, max);
+      int pos = nl < 0 ? max : nl + 1;
 
-      String headerSource = rawText;
-      int headerStart = i;
-      int headerEnd = contentEnd;
-      Header header = parseHeader(headerSource, headerStart, headerEnd);
+      Header header = parseHeader(rawText, i, contentEnd);
       if (header == null) {
-        if (canBeFoldedHeader(rawText, i, contentEnd) &&
-            nextLineStart < max && isFoldWhitespace(rawText.charAt(nextLineStart))) {
-          StringBuilder unfolded = new StringBuilder();
-          unfolded.append(rawText, i, contentEnd);
-          int pos = nextLineStart;
-          while (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
-            int segStart = pos + 1;
-            int segNl = rawText.indexOf('\n', segStart);
-            int segEnd = segNl < 0 ? max : segNl;
-            int segContentEnd = (segEnd > segStart && rawText.charAt(segEnd - 1) == '\r') ? segEnd - 1 : segEnd;
-            unfolded.append(rawText, segStart, segContentEnd);
-            pos = segNl < 0 ? max : segNl + 1;
-            int segColon = rawText.indexOf(':', segStart);
-            if (segColon >= 0 && segColon < segContentEnd) {
-              headerSource = unfolded.toString();
-              headerStart = 0;
-              headerEnd = headerSource.length();
-              header = parseHeader(headerSource, headerStart, headerEnd);
-              if (header != null) {
-                break;
-              }
-            }
-          }
-          nextLineStart = pos;
-        }
-        if (header == null) {
-          i = nextLineStart;
-          continue;
-        }
+        i = pos;
+        continue;
       }
 
       List<String> metadata = null;
@@ -216,52 +185,38 @@ public final class VCardResultParser extends ResultParser {
       }
 
       String rawValue;
-      int pos = nextLineStart;
+      int segStart = header.valueStart;
+      int segEnd = contentEnd;
       if (!quotedPrintable) {
         if (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
           StringBuilder valueBuf = new StringBuilder();
-          valueBuf.append(headerSource, header.valueStart, headerEnd);
+          valueBuf.append(rawText, segStart, segEnd);
           while (pos < max && isFoldWhitespace(rawText.charAt(pos))) {
-            int segStart = pos + 1;
-            int segNl = rawText.indexOf('\n', segStart);
-            int segEnd = segNl < 0 ? max : segNl;
-            int segContentEnd = (segEnd > segStart && rawText.charAt(segEnd - 1) == '\r') ? segEnd - 1 : segEnd;
-            valueBuf.append(rawText, segStart, segContentEnd);
-            pos = segNl < 0 ? max : segNl + 1;
+            int nextStart = pos + 1;
+            int nextNl = rawText.indexOf('\n', nextStart);
+            int nextEnd = lineContentEnd(rawText, nextStart, nextNl, max);
+            valueBuf.append(rawText, nextStart, nextEnd);
+            pos = nextNl < 0 ? max : nextNl + 1;
           }
           rawValue = valueBuf.toString();
         } else {
-          rawValue = headerSource.substring(header.valueStart, headerEnd);
+          rawValue = rawText.substring(segStart, segEnd);
         }
       } else {
-        int segStart = header.valueStart;
-        int segContentEnd = headerEnd;
-        String segSource = headerSource;
-        boolean hasContinuation = pos < max &&
-            ((segContentEnd > segStart && segSource.charAt(segContentEnd - 1) == '=') ||
-             isFoldWhitespace(rawText.charAt(pos)));
-        if (!hasContinuation) {
-          rawValue = segSource.substring(segStart, segContentEnd);
-        } else {
-          StringBuilder valueBuf = new StringBuilder();
-          valueBuf.append(segSource, segStart, segContentEnd);
-          while (pos < max) {
-            boolean softBreak = segContentEnd > segStart && segSource.charAt(segContentEnd - 1) == '=';
-            boolean fold = isFoldWhitespace(rawText.charAt(pos));
-            if (!softBreak && !fold) {
-              break;
-            }
-            int segNl = rawText.indexOf('\n', pos);
-            int segEnd = segNl < 0 ? max : segNl;
-            segSource = rawText;
-            segStart = pos;
-            segContentEnd = (segEnd > segStart && rawText.charAt(segEnd - 1) == '\r') ? segEnd - 1 : segEnd;
-            valueBuf.append('\n');
-            valueBuf.append(rawText, segStart, segContentEnd);
-            pos = segNl < 0 ? max : segNl + 1;
+        // QP continuations are contiguous slices of rawText; decodeQuotedPrintable skips \r and \n.
+        int finalEnd = segEnd;
+        while (pos < max) {
+          boolean softBreak = segEnd > segStart && rawText.charAt(segEnd - 1) == '=';
+          if (!softBreak && !isFoldWhitespace(rawText.charAt(pos))) {
+            break;
           }
-          rawValue = valueBuf.toString();
+          int nextNl = rawText.indexOf('\n', pos);
+          segStart = pos;
+          segEnd = lineContentEnd(rawText, pos, nextNl, max);
+          finalEnd = segEnd;
+          pos = nextNl < 0 ? max : nextNl + 1;
         }
+        rawValue = rawText.substring(header.valueStart, finalEnd);
       }
 
       properties.add(new Property(header.name, metadata, rawValue,
@@ -269,6 +224,11 @@ public final class VCardResultParser extends ResultParser {
       i = pos;
     }
     return properties;
+  }
+
+  private static int lineContentEnd(String text, int start, int nl, int max) {
+    int lineEnd = nl < 0 ? max : nl;
+    return (lineEnd > start && text.charAt(lineEnd - 1) == '\r') ? lineEnd - 1 : lineEnd;
   }
 
   private static Header parseHeader(String line, int start, int end) {
@@ -325,33 +285,6 @@ public final class VCardResultParser extends ResultParser {
       }
     }
     return -1;
-  }
-
-  private static boolean canBeFoldedHeader(String line, int start, int end) {
-    int p = start;
-    while (p < end && isNameChar(line.charAt(p))) {
-      p++;
-    }
-    if (p == start) {
-      return false;
-    }
-    if (p == end) {
-      return true;
-    }
-    if (line.charAt(p) == '.') {
-      p++;
-      int nameStart = p;
-      while (p < end && isNameChar(line.charAt(p))) {
-        p++;
-      }
-      if (p == end) {
-        return true;
-      }
-      if (p == nameStart) {
-        return false;
-      }
-    }
-    return line.charAt(p) == ';';
   }
 
   private static boolean isNameChar(char c) {
@@ -611,10 +544,10 @@ public final class VCardResultParser extends ResultParser {
 
   /**
    * Parses and formats {@code N} fields of the form "Public;John;Q.;Reverend;III" into
-   * "Reverend John Q. Public III", splitting on unescaped semicolons before unescaping.
+   * "Reverend John Q. Public III", splitting on unescaped semicolons before decoding/unescaping.
    */
-  private static List<List<String>> parseNames(List<Property> properties) {
-    List<List<String>> names = null;
+  private static String[] parseNames(List<Property> properties) {
+    List<String> names = null;
     for (Property prop : properties) {
       if (!"N".equalsIgnoreCase(prop.name)) {
         continue;
@@ -623,38 +556,28 @@ public final class VCardResultParser extends ResultParser {
       if (raw.isEmpty()) {
         continue;
       }
-      if (prop.quotedPrintable) {
-        raw = decodeQuotedPrintable(raw, prop.quotedPrintableCharset);
-        if (raw.isEmpty()) {
-          continue;
+      String formatted = formatName(raw, prop.quotedPrintable, prop.quotedPrintableCharset);
+      if (!formatted.isEmpty()) {
+        if (names == null) {
+          names = new ArrayList<>(1);
         }
+        names.add(formatted);
       }
-      if (names == null) {
-        names = new ArrayList<>(1);
-      }
-      names.add(toMatchList(formatName(raw, prop.quotedPrintable), null));
     }
-    return names;
+    return names == null ? null : names.toArray(EMPTY_STR_ARRAY);
   }
 
-  private static String formatName(String name, boolean quotedPrintable) {
-    String[] components = new String[5];
-    int start = 0;
-    int componentIndex = 0;
-    boolean escaped = false;
+  private static String formatName(String rawName, boolean quotedPrintable, String charset) {
+    List<String> parts = splitUnescaped(rawName, ';', 5);
     Pattern unescapePattern = quotedPrintable ? QP_SEMICOLON_ESCAPES : VCARD_ESCAPES;
-    for (int i = 0; i < name.length() && componentIndex < components.length - 1; i++) {
-      char c = name.charAt(i);
-      if (escaped) {
-        escaped = false;
-      } else if (c == '\\') {
-        escaped = true;
-      } else if (c == ';') {
-        components[componentIndex++] = unescape(name.substring(start, i), unescapePattern);
-        start = i + 1;
+    String[] components = new String[5];
+    for (int i = 0; i < parts.size(); i++) {
+      String part = parts.get(i);
+      if (quotedPrintable) {
+        part = decodeQuotedPrintable(part, charset);
       }
+      components[i] = unescape(part, unescapePattern);
     }
-    components[componentIndex] = unescape(name.substring(start), unescapePattern);
     StringBuilder newName = new StringBuilder(100);
     maybeAppendComponent(components, 3, newName);
     maybeAppendComponent(components, 1, newName);
@@ -666,7 +589,7 @@ public final class VCardResultParser extends ResultParser {
 
   /**
    * Parses the first non-empty {@code NICKNAME} field, splitting on unescaped commas before
-   * unescaping so escaped commas remain inside each nickname.
+   * decoding/unescaping so escaped or QP-encoded commas remain inside each nickname.
    */
   private static String[] parseNicknames(List<Property> properties) {
     for (Property prop : properties) {
@@ -677,22 +600,35 @@ public final class VCardResultParser extends ResultParser {
       if (raw.isEmpty()) {
         continue;
       }
-      if (prop.quotedPrintable) {
-        raw = decodeQuotedPrintable(raw, prop.quotedPrintableCharset);
-        if (raw.isEmpty()) {
-          continue;
-        }
+      List<String> parts = splitUnescaped(raw, ',', Integer.MAX_VALUE);
+      while (!parts.isEmpty() && parts.get(parts.size() - 1).isEmpty()) {
+        parts.remove(parts.size() - 1);
       }
-      return splitAndUnescape(raw, ',', prop.quotedPrintable ? QP_COMMA_ESCAPES : VCARD_ESCAPES);
+      if (parts.isEmpty()) {
+        continue;
+      }
+      Pattern unescapePattern = prop.quotedPrintable ? QP_COMMA_ESCAPES : VCARD_ESCAPES;
+      String[] result = new String[parts.size()];
+      for (int i = 0; i < parts.size(); i++) {
+        String part = parts.get(i);
+        if (prop.quotedPrintable) {
+          part = decodeQuotedPrintable(part, prop.quotedPrintableCharset);
+        }
+        result[i] = unescape(part, unescapePattern);
+      }
+      if (result.length == 1 && result[0].isEmpty()) {
+        continue;
+      }
+      return result;
     }
     return null;
   }
 
-  private static String[] splitAndUnescape(String value, char delimiter, Pattern unescapePattern) {
+  private static List<String> splitUnescaped(String value, char delimiter, int maxParts) {
     List<String> parts = new ArrayList<>();
     int start = 0;
     boolean escaped = false;
-    for (int i = 0; i < value.length(); i++) {
+    for (int i = 0; i < value.length() && parts.size() < maxParts - 1; i++) {
       char c = value.charAt(i);
       if (escaped) {
         escaped = false;
@@ -704,14 +640,7 @@ public final class VCardResultParser extends ResultParser {
       }
     }
     parts.add(value.substring(start));
-    while (!parts.isEmpty() && parts.get(parts.size() - 1).isEmpty()) {
-      parts.remove(parts.size() - 1);
-    }
-    String[] result = new String[parts.size()];
-    for (int i = 0; i < parts.size(); i++) {
-      result[i] = unescape(parts.get(i), unescapePattern);
-    }
-    return result;
+    return parts;
   }
 
   private static void maybeAppendComponent(String[] components, int i, StringBuilder newName) {

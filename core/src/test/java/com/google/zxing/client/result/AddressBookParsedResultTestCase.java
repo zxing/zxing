@@ -369,11 +369,13 @@ public final class AddressBookParsedResultTestCase extends Assert {
 
   @Test
   public void testEscapedDelimitersInNameAndNickname() {
-    // vCard N with escaped semicolon and escaped backslash before semicolon
+    // vCard N with escaped semicolon, escaped backslash before semicolon, and QP-encoded semicolon
     doTest("BEGIN:VCARD\r\nN:Smith\\;Jones;John;;;\r\nEND:VCARD",
            null, new String[] {"John Smith;Jones"}, null, null, null, null, null, null, null, null, null);
     doTest("BEGIN:VCARD\r\nN:Smith\\\\;John;;;\r\nEND:VCARD",
            null, new String[] {"John Smith\\"}, null, null, null, null, null, null, null, null, null);
+    doTest("BEGIN:VCARD\r\nN;QUOTED-PRINTABLE:Smith=3BJones;John\r\nEND:VCARD",
+           null, new String[] {"John Smith;Jones"}, null, null, null, null, null, null, null, null, null);
 
     // vCard NICKNAME with escaped comma and escaped backslash before comma
     AddressBookParsedResult vcard = parseVCard("NICKNAME:Bob\\, Jr.,Bob\\\\,Bobby");

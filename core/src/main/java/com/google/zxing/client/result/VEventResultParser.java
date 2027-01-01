@@ -116,17 +116,17 @@ public final class VEventResultParser extends ResultParser {
     int alarmDepth = 0;
     for (VCardResultParser.Property prop : allProperties) {
       if (eventProperties == null) {
-        if ("BEGIN".equalsIgnoreCase(prop.name) && "VEVENT".equalsIgnoreCase(prop.rawValue.trim())) {
+        if (isComponentBoundary(prop, "BEGIN", "VEVENT")) {
           eventProperties = new ArrayList<>();
         }
         continue;
       }
-      if ("END".equalsIgnoreCase(prop.name) && "VEVENT".equalsIgnoreCase(prop.rawValue.trim())) {
+      if (isComponentBoundary(prop, "END", "VEVENT")) {
         break;
       }
-      if ("BEGIN".equalsIgnoreCase(prop.name) && "VALARM".equalsIgnoreCase(prop.rawValue.trim())) {
+      if (isComponentBoundary(prop, "BEGIN", "VALARM")) {
         alarmDepth++;
-      } else if ("END".equalsIgnoreCase(prop.name) && "VALARM".equalsIgnoreCase(prop.rawValue.trim())) {
+      } else if (isComponentBoundary(prop, "END", "VALARM")) {
         if (alarmDepth > 0) {
           alarmDepth--;
         }
@@ -135,6 +135,10 @@ public final class VEventResultParser extends ResultParser {
       }
     }
     return eventProperties;
+  }
+
+  private static boolean isComponentBoundary(VCardResultParser.Property prop, String keyword, String component) {
+    return keyword.equalsIgnoreCase(prop.name) && component.equalsIgnoreCase(prop.rawValue.trim());
   }
 
   private static String matchSingleVCardPrefixedField(CharSequence prefix,

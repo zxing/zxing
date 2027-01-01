@@ -469,6 +469,12 @@ public final class CalendarParsedResultTestCase extends Assert {
     assertTrue("Expected formatted start date: " + lines[1], lines[1].contains("1969"));
     assertTrue("Expected formatted end date: " + lines[2], lines[2].contains("1969"));
 
+    CalendarParsedResult withDuration = (CalendarParsedResult) ResultParser.parseResult(new Result(
+        "BEGIN:VEVENT\r\nSUMMARY:Apollo 11\r\nDTSTART:19690720T201740Z\r\nDURATION:PT1H\r\nEND:VEVENT",
+        null, null, BarcodeFormat.QR_CODE));
+    assertNotNull(withDuration.getEnd());
+    assertEquals("19690720T211740Z", gmt.format(withDuration.getEnd()));
+
     CalendarParsedResult withoutEnd = (CalendarParsedResult) ResultParser.parseResult(new Result(
         "BEGIN:VEVENT\r\nSUMMARY:Apollo 11\r\nDTSTART:19690720T201740Z\r\nEND:VEVENT",
         null, null, BarcodeFormat.QR_CODE));
