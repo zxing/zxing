@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import com.google.zxing.common.BitArray;
 
 /**
@@ -37,7 +38,7 @@ abstract class AI01weightDecoder extends AI01decoder {
     super(information);
   }
 
-  final void encodeCompressedWeight(StringBuilder buf, int currentPos, int weightSize) {
+  final void encodeCompressedWeight(StringBuilder buf, int currentPos, int weightSize) throws FormatException {
     int originalWeightNumeric = this.getGeneralDecoder().extractNumericValueFromBitArray(currentPos, weightSize);
     addWeightCode(buf, originalWeightNumeric);
 
@@ -53,7 +54,7 @@ abstract class AI01weightDecoder extends AI01decoder {
     buf.append(weightNumeric);
   }
 
-  protected abstract void addWeightCode(StringBuilder buf, int weight);
+  protected abstract void addWeightCode(StringBuilder buf, int weight) throws FormatException;
 
   protected abstract int checkWeight(int weight);
 

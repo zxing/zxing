@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.common.BitArray;
 
@@ -42,7 +43,7 @@ abstract class AI013x0xDecoder extends AI01weightDecoder {
   }
 
   @Override
-  public String parseInformation() throws NotFoundException {
+  public String parseInformation() throws NotFoundException, FormatException {
     if (this.getInformation().getSize() != HEADER_SIZE + GTIN_SIZE + WEIGHT_SIZE) {
       throw NotFoundException.getNotFoundInstance();
     }

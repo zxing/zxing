@@ -143,6 +143,58 @@ public final class RSSExpandedInternalTestCase extends Assert {
     assertEquals(1007, dataCharacter.getChecksumPortion());
   }
 
+  @Test
+  public void testDecodeDataCharacterBounds() throws Exception {
+    RSSExpandedReader reader = new RSSExpandedReader();
+
+    // Group 4 maximum valid 12-bit value (3988 + 107 = 4095)
+    assertEquals(4095, decodeRightChar(reader, new int[] {1, 1, 1, 1}, new int[] {3, 3, 5, 2}).getValue());
+
+    // Group 4 value 4096 (3988 + 108) would lose bit 12 in BitArrayBuilder
+    assertInvalidRightChar(reader, new int[] {1, 1, 1, 1}, new int[] {3, 3, 6, 1});
+
+    // Group 1 oddCounts[0] == 5 (> 4) collides with group 2
+    assertInvalidRightChar(reader, new int[] {5, 1, 1, 3}, new int[] {1, 1, 2, 3});
+
+    // Group 2 oddCounts = {2, 2, 2, 2} violates noNarrow (no width-1 element)
+    assertInvalidRightChar(reader, new int[] {2, 2, 2, 2}, new int[] {1, 2, 3, 3});
+
+    // Group 1 oddCounts[1] == 6 exceeds SYMBOL_WIDEST[1] == 5
+    assertInvalidRightChar(reader, new int[] {1, 6, 1, 2}, new int[] {1, 1, 2, 3});
+
+    // Post-adjustment decrement drops evenCounts[1] from 1 to 0
+    assertInvalidRightChar(reader, new int[] {10, 20, 20, 30}, new int[] {28, 6, 28, 28});
+  }
+
+  private static DataCharacter decodeRightChar(RSSExpandedReader reader,
+                                               int[] oddRuns,
+                                               int[] evenRuns) throws NotFoundException {
+    int totalCharPixels = 0;
+    for (int i = 0; i < 4; i++) {
+      totalCharPixels += oddRuns[i] + evenRuns[i];
+    }
+    int finderPixels = (totalCharPixels * 15) / 17;
+    BitArray row = new BitArray(finderPixels + totalCharPixels + 2);
+    int pos = finderPixels;
+    // Right character runs are recorded forward then reversed: even[3], odd[3], ..., even[0], odd[0]
+    for (int i = 3; i >= 0; i--) {
+      row.setRange(pos, pos + evenRuns[i]);
+      pos += evenRuns[i] + oddRuns[i];
+    }
+    row.set(pos);
+    FinderPattern finder = new FinderPattern(0, new int[] {0, finderPixels}, 0, finderPixels, 0);
+    return reader.decodeDataCharacter(row, finder, true, false);
+  }
+
+  private static void assertInvalidRightChar(RSSExpandedReader reader, int[] oddRuns, int[] evenRuns) {
+    try {
+      decodeRightChar(reader, oddRuns, evenRuns);
+      fail("Expected NotFoundException");
+    } catch (NotFoundException expected) {
+      // expected
+    }
+  }
+
   private static BufferedImage readImage(String fileName) throws IOException {
     Path path = AbstractBlackBoxTestCase.buildTestBase("src/test/resources/blackbox/rssexpanded-1/").resolve(fileName);
     return ImageIO.read(path.toFile());

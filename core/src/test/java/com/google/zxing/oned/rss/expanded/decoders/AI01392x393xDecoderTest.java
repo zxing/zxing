@@ -16,6 +16,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.common.BitArray;
 import org.junit.Test;
@@ -129,6 +130,23 @@ public final class AI01392x393xDecoderTest extends AbstractDecoderTest {
     appendNumeric(bits, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 1, 5, 9, 9, 1, 2, 3, 1);
     assertEquals("(01)90012345678908(3932)840123456789012345(15)991231",
         AbstractExpandedDecoder.createDecoder(bits).parseInformation());
+  }
+
+  @Test
+  public void test393xCurrencyBounds() throws Exception {
+    BitArray maxValid = buildHeader393x(2, 999);
+    appendNumeric(maxValid, 1, 2, 3);
+    assertEquals("(01)90012345678908(3932)999123",
+        AbstractExpandedDecoder.createDecoder(maxValid).parseInformation());
+
+    BitArray outOfRange = buildHeader393x(2, 1000);
+    appendNumeric(outOfRange, 1, 2, 3);
+    try {
+      AbstractExpandedDecoder.createDecoder(outOfRange).parseInformation();
+      fail("Expected FormatException for currency code >= 1000");
+    } catch (FormatException expected) {
+      // expected
+    }
   }
 
   private static BitArray buildHeader392x(int lastDigit) {

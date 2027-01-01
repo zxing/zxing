@@ -53,6 +53,9 @@ final class AI01AndOtherAIs extends AI01decoder {
     buff.append("(01)");
     int initialGtinPosition = buff.length();
     int firstGtinDigit = this.getGeneralDecoder().extractNumericValueFromBitArray(HEADER_SIZE, 4);
+    if (firstGtinDigit >= 10) {
+      throw FormatException.getFormatInstance();
+    }
     buff.append(firstGtinDigit);
 
     this.encodeCompressedGtinWithoutAI(buff, HEADER_SIZE + 4, initialGtinPosition);

@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.common.BitArray;
 
@@ -49,7 +50,7 @@ final class AI013x0x1xDecoder extends AI01weightDecoder {
   }
 
   @Override
-  public String parseInformation() throws NotFoundException {
+  public String parseInformation() throws NotFoundException, FormatException {
     if (this.getInformation().getSize() != HEADER_SIZE + GTIN_SIZE + WEIGHT_SIZE + DATE_SIZE) {
       throw NotFoundException.getNotFoundInstance();
     }
@@ -63,10 +64,13 @@ final class AI013x0x1xDecoder extends AI01weightDecoder {
     return buf.toString();
   }
 
-  private void encodeCompressedDate(StringBuilder buf, int currentPos) {
+  private void encodeCompressedDate(StringBuilder buf, int currentPos) throws FormatException {
     int numericDate = this.getGeneralDecoder().extractNumericValueFromBitArray(currentPos, DATE_SIZE);
     if (numericDate == 38400) {
       return;
+    }
+    if (numericDate > 38400) {
+      throw FormatException.getFormatInstance();
     }
 
     buf.append('(');
@@ -94,7 +98,10 @@ final class AI013x0x1xDecoder extends AI01weightDecoder {
   }
 
   @Override
-  protected void addWeightCode(StringBuilder buf, int weight) {
+  protected void addWeightCode(StringBuilder buf, int weight) throws FormatException {
+    if (weight >= 1_000_000) {
+      throw FormatException.getFormatInstance();
+    }
     buf.append('(');
     buf.append(this.firstAIdigits);
     buf.append(weight / 100000);

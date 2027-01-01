@@ -106,6 +106,24 @@ public final class RSS14ReaderTestCase extends Assert {
   }
 
   @Test
+  public void testRejectInvalidElementCounts() {
+    EncodedChar validOut = encodeCharacter(100, true);
+    EncodedChar validIn = encodeCharacter(100, false);
+
+    // Inside character group 3 with oddCounts[0] == 5 (> 4) would produce vOdd == 81 and overflow into outside char
+    EncodedChar badInsideOdd0 = buildEncodedChar(new int[] {5, 1, 1, 4}, new int[] {1, 1, 1, 1});
+    assertRejected(encodeRSS14Row(validOut, badInsideOdd0, validOut, validIn));
+
+    // Outside character group 2 with evenCounts = {2, 2, 2, 2} violates noNarrow (no width-1 element)
+    EncodedChar badOutsideNoNarrow = buildEncodedChar(new int[] {1, 1, 2, 4}, new int[] {2, 2, 2, 2});
+    assertRejected(encodeRSS14Row(badOutsideNoNarrow, validIn, validOut, validIn));
+
+    // Outside character group 1 (oddSum == 10, oddWidest == 6) with oddCounts[0] == 7 exceeds widest
+    EncodedChar badOutsideWidest = buildEncodedChar(new int[] {7, 1, 1, 1}, new int[] {1, 1, 2, 2});
+    assertRejected(encodeRSS14Row(badOutsideWidest, validIn, validOut, validIn));
+  }
+
+  @Test
   public void testRotatedRetryDoesNotLeakUnrotatedPairs() throws Exception {
     BitArray fullRow = encodeRSS14Row(1234567890L);
     int moduleWidth = 2;
@@ -215,15 +233,13 @@ public final class RSS14ReaderTestCase extends Assert {
   }
 
   private static BitArray encodeRSS14Row(long symbolValue) {
-    int checkValue = computeCheckValue(symbolValue);
-    int finderIndex = checkValue;
-    if (finderIndex >= 8) {
-      finderIndex++;
-    }
-    if (finderIndex >= 72) {
-      finderIndex++;
-    }
-    return encodeRSS14Row(symbolValue, finderIndex / 9, finderIndex % 9);
+    int leftPair = (int) (symbolValue / 4537077L);
+    int rightPair = (int) (symbolValue % 4537077L);
+    return encodeRSS14Row(
+        encodeCharacter(leftPair / 1597, true),
+        encodeCharacter(leftPair % 1597, false),
+        encodeCharacter(rightPair / 1597, true),
+        encodeCharacter(rightPair % 1597, false));
   }
 
   private static BitArray encodeRSS14Row(long symbolValue, int leftFinder, int rightFinder) {
@@ -233,6 +249,28 @@ public final class RSS14ReaderTestCase extends Assert {
     EncodedChar c2 = encodeCharacter(leftPair % 1597, false);
     EncodedChar c3 = encodeCharacter(rightPair / 1597, true);
     EncodedChar c4 = encodeCharacter(rightPair % 1597, false);
+    return encodeRSS14Row(c1, c2, c3, c4, leftFinder, rightFinder);
+  }
+
+  private static BitArray encodeRSS14Row(EncodedChar c1, EncodedChar c2, EncodedChar c3, EncodedChar c4) {
+    int leftCheck = c1.checksumPortion + 4 * c2.checksumPortion;
+    int rightCheck = c3.checksumPortion + 4 * c4.checksumPortion;
+    int finderIndex = (leftCheck + 16 * rightCheck) % 79;
+    if (finderIndex >= 8) {
+      finderIndex++;
+    }
+    if (finderIndex >= 72) {
+      finderIndex++;
+    }
+    return encodeRSS14Row(c1, c2, c3, c4, finderIndex / 9, finderIndex % 9);
+  }
+
+  private static BitArray encodeRSS14Row(EncodedChar c1,
+                                         EncodedChar c2,
+                                         EncodedChar c3,
+                                         EncodedChar c4,
+                                         int leftFinder,
+                                         int rightFinder) {
 
     // Elements alternate starting with a white quiet zone, then left guard bar (1B):
     // Left guard: 1B
@@ -320,6 +358,10 @@ public final class RSS14ReaderTestCase extends Assert {
       even = findWidths(v / tOdd, evenSum, 9 - oddWidest, false);
       odd = findWidths(v % tOdd, 15 - evenSum, oddWidest, true);
     }
+    return buildEncodedChar(odd, even);
+  }
+
+  private static EncodedChar buildEncodedChar(int[] odd, int[] even) {
     int oddChecksum = 0;
     int evenChecksum = 0;
     for (int i = 3; i >= 0; i--) {

@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import org.junit.Test;
 
 /**
@@ -120,6 +121,30 @@ public final class AI013X0X1XDecoderTest extends AbstractDecoderTest {
     String expected = "(01)90012345678908(3200)001750(17)100312";
 
     assertCorrectBinaryString(data, expected);
+  }
+
+  @Test
+  public void testMaxValidWeightAndDate() throws Exception {
+    // 20-bit weight 999,999 -> (3109)099999; 16-bit date 38,399 -> (11)991231
+    CharSequence data = header310x11 + compressedGtin900123456798908 +
+        "XXXX.X....X...XXXXXX" + "X..X.X.XXXXXXXXX";
+    assertCorrectBinaryString(data, "(01)90012345678908(3109)099999(11)991231");
+  }
+
+  @Test(expected = FormatException.class)
+  public void testOutOfRangeWeight() throws Exception {
+    // 20-bit weight 1,000,000 would emit 5-digit AI (31010)
+    CharSequence data = header310x11 + compressedGtin900123456798908 +
+        "XXXX.X....X..X......" + compressedDateEnd;
+    assertCorrectBinaryString(data, "");
+  }
+
+  @Test(expected = FormatException.class)
+  public void testOutOfRangeDate() throws Exception {
+    // 16-bit date 38,401 (> 38,400 no-date sentinel) would emit 7-digit date
+    CharSequence data = header310x11 + compressedGtin900123456798908 +
+        compressed20bitWeight1750 + "X..X.XX........X";
+    assertCorrectBinaryString(data, "");
   }
 
 }

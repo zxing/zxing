@@ -26,6 +26,7 @@
 
 package com.google.zxing.oned.rss.expanded.decoders;
 
+import com.google.zxing.FormatException;
 import org.junit.Test;
 
 /**
@@ -82,5 +83,24 @@ public final class AnyAIDecoderTest extends AbstractDecoderTest {
     String expected = "(10)AB";
 
     assertCorrectBinaryString(data, expected);
+  }
+
+  @Test(expected = FormatException.class)
+  public void testInvalidAlphaCode63ThrowsFormatException() throws Exception {
+    CharSequence data = header + numeric10 + numeric2alpha + alphaA + "XXXXXX";
+    assertCorrectBinaryString(data, "");
+  }
+
+  @Test
+  public void testInvalidIso646CodesThrowFormatException() throws Exception {
+    for (String invalidCode : new String[] { "XXXXXX.X", "XXXXXXX.", "XXXXXXXX" }) {
+      CharSequence data = header + numeric10 + numeric2alpha + alpha2isoiec646 + i646B + invalidCode;
+      try {
+        assertCorrectBinaryString(data, "");
+        fail("Expected FormatException for invalid ISO/IEC 646 code " + invalidCode);
+      } catch (FormatException expected) {
+        // expected
+      }
+    }
   }
 }

@@ -264,6 +264,10 @@ public final class RSS14Reader extends AbstractRSSReader {
       int group = (12 - oddSum) / 2;
       int oddWidest = OUTSIDE_ODD_WIDEST[group];
       int evenWidest = 9 - oddWidest;
+      if (!areValidElementCounts(oddCounts, oddWidest, false) ||
+          !areValidElementCounts(evenCounts, evenWidest, true)) {
+        throw NotFoundException.getNotFoundInstance();
+      }
       int vOdd = RSSUtils.getRSSvalue(oddCounts, oddWidest, false);
       int vEven = RSSUtils.getRSSvalue(evenCounts, evenWidest, true);
       int tEven = OUTSIDE_EVEN_TOTAL_SUBSET[group];
@@ -276,6 +280,12 @@ public final class RSS14Reader extends AbstractRSSReader {
       int group = (10 - evenSum) / 2;
       int oddWidest = INSIDE_ODD_WIDEST[group];
       int evenWidest = 9 - oddWidest;
+      // Inside character groups 2 and 3 restrict oddCounts[0] <= 4 (ISO/IEC 24724 Table 2)
+      if (oddCounts[0] > 4 ||
+          !areValidElementCounts(oddCounts, oddWidest, true) ||
+          !areValidElementCounts(evenCounts, evenWidest, false)) {
+        throw NotFoundException.getNotFoundInstance();
+      }
       int vOdd = RSSUtils.getRSSvalue(oddCounts, oddWidest, true);
       int vEven = RSSUtils.getRSSvalue(evenCounts, evenWidest, false);
       int tOdd = INSIDE_ODD_TOTAL_SUBSET[group];
