@@ -125,7 +125,7 @@ public final class MatrixToImageWriter {
    */
   public static void writeToPath(BitMatrix matrix, String format, Path file, MatrixToImageConfig config)
       throws IOException {
-    BufferedImage image = toBufferedImage(matrix, config);
+    BufferedImage image = toBufferedImage(matrix, config, format);
     if (!ImageIO.write(image, format, file.toFile())) {
       throw new IOException("Could not write an image of format " + format + " to " + file);
     }
@@ -153,12 +153,39 @@ public final class MatrixToImageWriter {
    * @param config output configuration
    * @throws IOException if writes to the stream fail
    */
-  public static void writeToStream(BitMatrix matrix, String format, OutputStream stream, MatrixToImageConfig config) 
-      throws IOException {  
-    BufferedImage image = toBufferedImage(matrix, config);
+  public static void writeToStream(BitMatrix matrix, String format, OutputStream stream, MatrixToImageConfig config)
+      throws IOException {
+    BufferedImage image = toBufferedImage(matrix, config, format);
     if (!ImageIO.write(image, format, stream)) {
       throw new IOException("Could not write an image of format " + format);
     }
+  }
+
+  private static BufferedImage toBufferedImage(BitMatrix matrix, MatrixToImageConfig config, String format) {
+    if (isOpaqueFormat(format) && config.getBufferedImageColorModel() == BufferedImage.TYPE_INT_ARGB) {
+      // JPEG and BMP writers do not support alpha (failing on JDK 9+ or corrupting colors on JDK 8);
+      // composite over white to produce an opaque image.
+      return toBufferedImage(matrix, new MatrixToImageConfig(
+          compositeOverWhite(config.getPixelOnColor()),
+          compositeOverWhite(config.getPixelOffColor())));
+    }
+    return toBufferedImage(matrix, config);
+  }
+
+  private static boolean isOpaqueFormat(String format) {
+    return "jpg".equalsIgnoreCase(format) ||
+        "jpeg".equalsIgnoreCase(format) ||
+        "bmp".equalsIgnoreCase(format) ||
+        "wbmp".equalsIgnoreCase(format);
+  }
+
+  private static int compositeOverWhite(int argb) {
+    int alpha = argb >>> 24;
+    int invAlpha = 0xFF - alpha;
+    int r = (alpha * ((argb >> 16) & 0xFF) + invAlpha * 0xFF + 127) / 0xFF;
+    int g = (alpha * ((argb >> 8) & 0xFF) + invAlpha * 0xFF + 127) / 0xFF;
+    int b = (alpha * (argb & 0xFF) + invAlpha * 0xFF + 127) / 0xFF;
+    return 0xFF000000 | (r << 16) | (g << 8) | b;
   }
 
 }

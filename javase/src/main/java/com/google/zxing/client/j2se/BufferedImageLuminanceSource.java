@@ -64,22 +64,26 @@ public final class BufferedImageLuminanceSource extends LuminanceSource {
         image.getRGB(left, y, width, 1, buffer, 0, sourceWidth);
         for (int x = 0; x < width; x++) {
           int pixel = buffer[x];
+          int alpha = pixel >>> 24;
 
-          // The color of fully-transparent pixels is irrelevant. They are often, technically, fully-transparent
-          // black (0 alpha, and then 0 RGB). They are often used, of course as the "white" area in a
-          // barcode image. Force any such pixel to be white:
-          if ((pixel & 0xFF000000) == 0) {
+          // Fully-transparent pixels are treated as white (they are often used as the "white" area in a
+          // barcode image). Semi-transparent pixels are alpha-composited over a white background.
+          if (alpha == 0) {
             // white, so we know its luminance is 255
             buffer[x] = 0xFF;
           } else {
             // .299R + 0.587G + 0.114B (YUV/YIQ for PAL and NTSC),
             // (306*R) >> 10 is approximately equal to R*0.299, and so on.
             // 0x200 >> 10 is 0.5, it implements rounding.
-            buffer[x] =
-              (306 * ((pixel >> 16) & 0xFF) +
-                601 * ((pixel >> 8) & 0xFF) +
-                117 * (pixel & 0xFF) +
-                0x200) >> 10;
+            int luminance =
+                (306 * ((pixel >> 16) & 0xFF) +
+                  601 * ((pixel >> 8) & 0xFF) +
+                  117 * (pixel & 0xFF) +
+                  0x200) >> 10;
+            if (alpha != 0xFF) {
+              luminance = (alpha * luminance + (0xFF - alpha) * 0xFF + 127) / 0xFF;
+            }
+            buffer[x] = luminance;
           }
         }
         raster.setPixels(left, y, width, 1, buffer);
@@ -179,11 +183,12 @@ public final class BufferedImageLuminanceSource extends LuminanceSource {
     g.drawImage(image, transform, null);
     g.dispose();
 
-    int halfDimension = Math.max(width, height) / 2;
+    int maxDimension = Math.max(width, height);
+    int halfDimension = maxDimension / 2;
     int newLeft = Math.max(0, oldCenterX - halfDimension);
     int newTop = Math.max(0, oldCenterY - halfDimension);
-    int newRight = Math.min(sourceDimension - 1, oldCenterX + halfDimension);
-    int newBottom = Math.min(sourceDimension - 1, oldCenterY + halfDimension);
+    int newRight = Math.min(sourceDimension, oldCenterX + maxDimension - halfDimension);
+    int newBottom = Math.min(sourceDimension, oldCenterY + maxDimension - halfDimension);
 
     return new BufferedImageLuminanceSource(rotatedImage, newLeft, newTop, newRight - newLeft, newBottom - newTop);
   }

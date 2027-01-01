@@ -27,8 +27,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,8 +65,9 @@ public final class CommandLineRunner {
       inputs.add(toURI(inputPath));
     }
 
+    Set<Path> visitedDirs = new HashSet<>();
     do {
-      inputs = retainValid(expand(inputs), config.recursive);
+      inputs = retainValid(expand(inputs, visitedDirs), config.recursive);
     } while (config.recursive && isExpandable(inputs));
 
     int numInputs = inputs.size();
@@ -114,15 +117,18 @@ public final class CommandLineRunner {
     return new URI(inputPath);
   }
 
-  private static List<URI> expand(Iterable<URI> inputs) throws IOException {
+  private static List<URI> expand(Iterable<URI> inputs, Set<Path> visitedDirs) throws IOException {
     List<URI> expanded = new ArrayList<>();
     for (URI input : inputs) {
       if (isFileOrDir(input)) {
         Path inputPath = Paths.get(input);
         if (Files.isDirectory(inputPath)) {
-          try (DirectoryStream<Path> childPaths = Files.newDirectoryStream(inputPath)) {
-            for (Path childPath : childPaths) {
-              expanded.add(childPath.toUri());
+          // Track canonical directory paths so cyclic symlinks do not loop indefinitely
+          if (visitedDirs.add(inputPath.toRealPath())) {
+            try (DirectoryStream<Path> childPaths = Files.newDirectoryStream(inputPath)) {
+              for (Path childPath : childPaths) {
+                expanded.add(childPath.toUri());
+              }
             }
           }
         } else {
@@ -164,7 +170,7 @@ public final class CommandLineRunner {
   }
 
   private static boolean isFileOrDir(URI uri) {
-    return "file".equals(uri.getScheme());
+    return "file".equalsIgnoreCase(uri.getScheme());
   }
 
 }

@@ -84,21 +84,22 @@ final class DecodeWorker implements Callable<Integer> {
     return successful;
   }
 
-  private static Path buildOutputPath(URI input, String suffix) throws IOException {
+  static Path buildOutputPath(URI input, String suffix) throws IOException {
     Path outDir;
     String inputFileName;
-    if ("file".equals(input.getScheme())) {
+    if ("file".equalsIgnoreCase(input.getScheme())) {
       Path inputPath = Paths.get(input);
       outDir = inputPath.getParent();
       inputFileName = inputPath.getFileName().toString();
     } else {
       outDir = Paths.get(".").toRealPath();
+      inputFileName = "input";
       String path = input.getPath();
-      if (path == null) {
-        inputFileName = "input";
-      } else {
+      if (path != null) {
         String[] pathElements = path.split("/");
-        inputFileName = pathElements[pathElements.length - 1];
+        if (pathElements.length > 0 && !pathElements[pathElements.length - 1].isEmpty()) {
+          inputFileName = pathElements[pathElements.length - 1];
+        }
       }
     }
 
@@ -124,18 +125,22 @@ final class DecodeWorker implements Callable<Integer> {
   private Result[] decode(URI uri, Map<DecodeHintType,?> hints) throws IOException {
     BufferedImage image = ImageReader.readImage(uri);
 
+    int left = 0;
+    int top = 0;
     LuminanceSource source;
     if (config.crop == null) {
       source = new BufferedImageLuminanceSource(image);
     } else {
       List<Integer> crop = config.crop;
+      left = crop.get(0);
+      top = crop.get(1);
       source = new BufferedImageLuminanceSource(
-          image, crop.get(0), crop.get(1), crop.get(2), crop.get(3));
+          image, left, top, crop.get(2), crop.get(3));
     }
 
     BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
     if (config.dumpBlackPoint) {
-      dumpBlackPoint(uri, image, bitmap);
+      dumpBlackPoint(uri, image, bitmap, left, top);
     }
 
     MultiFormatReader multiFormatReader = new MultiFormatReader();
@@ -206,7 +211,11 @@ final class DecodeWorker implements Callable<Integer> {
    * to right: the original image, the row sampling monochrome version, and the 2D sampling
    * monochrome version.
    */
-  private static void dumpBlackPoint(URI uri, BufferedImage image, BinaryBitmap bitmap) throws IOException {
+  private static void dumpBlackPoint(URI uri,
+                                     BufferedImage image,
+                                     BinaryBitmap bitmap,
+                                     int left,
+                                     int top) throws IOException {
     int width = bitmap.getWidth();
     int height = bitmap.getHeight();
     int stride = width * 3;
@@ -215,7 +224,7 @@ final class DecodeWorker implements Callable<Integer> {
     // The original image
     int[] argb = new int[width];
     for (int y = 0; y < height; y++) {
-      image.getRGB(0, y, width, 1, argb, 0, width);
+      image.getRGB(left, top + y, width, 1, argb, 0, width);
       System.arraycopy(argb, 0, pixels, y * stride, width);
     }
 

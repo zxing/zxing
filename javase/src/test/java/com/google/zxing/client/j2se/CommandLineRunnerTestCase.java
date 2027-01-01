@@ -19,6 +19,7 @@ package com.google.zxing.client.j2se;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.qrcode.QRCodeWriter;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -92,12 +93,44 @@ public final class CommandLineRunnerTestCase extends Assert {
     assertThrows(IOException.class, () -> runBrief("#fragment"));
   }
 
+  @Test
+  public void testRecursiveCyclicSymlink() throws Exception {
+    Path targetDir = Files.createDirectories(Paths.get("target"));
+    Path dir = Files.createTempDirectory(targetDir, "commandlinerunner-symlink");
+    Path subDir = Files.createDirectory(dir.resolve("sub"));
+    Path image = dir.resolve("barcode.png");
+    Path loop = subDir.resolve("loop");
+    try {
+      try {
+        Files.createSymbolicLink(loop, dir.toAbsolutePath());
+      } catch (UnsupportedOperationException | IOException e) {
+        Assume.assumeNoException("Symbolic links not supported in this environment", e);
+      }
+      assertTrue(Files.isDirectory(loop));
+      MatrixToImageWriter.writeToPath(
+          new QRCodeWriter().encode("cyclic symlink", BarcodeFormat.QR_CODE, 100, 100), "png", image);
+      String output = run("--brief", "--recursive", dir.toString());
+      int first = output.indexOf(": Success");
+      assertTrue(output, first >= 0);
+      assertEquals(output, -1, output.indexOf(": Success", first + 1));
+    } finally {
+      Files.deleteIfExists(loop);
+      Files.deleteIfExists(image);
+      Files.deleteIfExists(subDir);
+      Files.deleteIfExists(dir);
+    }
+  }
+
   private static String runBrief(String input) throws Exception {
+    return run("--brief", input);
+  }
+
+  private static String run(String... args) throws Exception {
     PrintStream originalOut = System.out;
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8.name())) {
       System.setOut(out);
-      CommandLineRunner.main(new String[] { "--brief", input });
+      CommandLineRunner.main(args);
     } finally {
       System.setOut(originalOut);
     }

@@ -20,7 +20,11 @@ import com.beust.jcommander.JCommander;
 import org.junit.Assert;
 import org.junit.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.Queue;
@@ -64,6 +68,49 @@ public final class DecodeWorkerTestCase extends Assert {
     Queue<URI> inputs = new LinkedList<>(Collections.singletonList(new URI(IMAGE_DATA_URI)));
     DecodeWorker worker = new DecodeWorker(config, inputs);
     assertEquals(1, worker.call().intValue());
+  }
+
+  @Test
+  public void testBuildOutputPathRootURI() throws Exception {
+    assertEquals("input.txt", DecodeWorker.buildOutputPath(new URI("http://example.com/"), ".txt")
+        .getFileName().toString());
+    assertEquals("input.txt", DecodeWorker.buildOutputPath(new URI("http://example.com"), ".txt")
+        .getFileName().toString());
+    assertEquals("code.txt", DecodeWorker.buildOutputPath(new URI("http://example.com/dir/code.png"), ".txt")
+        .getFileName().toString());
+  }
+
+  @Test
+  public void testDumpBlackPointWithCrop() throws Exception {
+    Path dir = Files.createTempDirectory("decode-worker-crop");
+    Path imageFile = dir.resolve("sample.png");
+    Path monoFile = dir.resolve("sample.mono.png");
+    try {
+      BufferedImage image = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+      for (int y = 0; y < 20; y++) {
+        for (int x = 0; x < 20; x++) {
+          image.setRGB(x, y, x >= 10 && y >= 10 ? 0xFF0000FF : 0xFFFF0000);
+        }
+      }
+      ImageIO.write(image, "png", imageFile.toFile());
+
+      DecoderConfig config = new DecoderConfig();
+      JCommander jCommander = new JCommander(config);
+      jCommander.parse("--dump_black_point", "--crop", "10", "10", "10", "10", imageFile.toUri().toString());
+      Queue<URI> inputs = new LinkedList<>(Collections.singletonList(imageFile.toUri()));
+      new DecodeWorker(config, inputs).call();
+
+      assertTrue(Files.exists(monoFile));
+      BufferedImage dumped = ImageIO.read(monoFile.toFile());
+      assertEquals(30, dumped.getWidth());
+      assertEquals(10, dumped.getHeight());
+      assertEquals(0xFF0000FF, dumped.getRGB(0, 0));
+      assertEquals(0xFF0000FF, dumped.getRGB(9, 9));
+    } finally {
+      Files.deleteIfExists(monoFile);
+      Files.deleteIfExists(imageFile);
+      Files.deleteIfExists(dir);
+    }
   }
 
 }
