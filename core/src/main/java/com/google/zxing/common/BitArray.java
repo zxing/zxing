@@ -327,7 +327,7 @@ public final class BitArray implements Cloneable {
   }
 
   private static int[] makeArray(int size) {
-    return new int[(size + 31) / 32];
+    return new int[size == 0 ? 0 : (size - 1) / 32 + 1];
   }
 
   /**
@@ -335,7 +335,7 @@ public final class BitArray implements Cloneable {
    *  appending grows it ahead of need, so two arrays with the same bits can differ in capacity.
    */
   private int intsInUse() {
-    return (size + 31) / 32;
+    return size == 0 ? 0 : (size - 1) / 32 + 1;
   }
 
   @Override
