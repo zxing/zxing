@@ -30,13 +30,14 @@ import java.util.Base64;
  */
 public final class ImageReader {
 
+  private static final String IMAGE_MIME_PREFIX = "image/";
   private static final String BASE64TOKEN = "base64,";
   
   private ImageReader() {
   }
 
   public static BufferedImage readImage(URI uri) throws IOException {
-    if ("data".equals(uri.getScheme())) {
+    if ("data".equalsIgnoreCase(uri.getScheme())) {
       return readDataURIImage(uri);
     }
     BufferedImage result;
@@ -50,24 +51,29 @@ public final class ImageReader {
     }
     return result;
   }
-  
+
   public static BufferedImage readDataURIImage(URI uri) throws IOException {
     String uriString = uri.getSchemeSpecificPart();
-    if (!uriString.startsWith("image/")) {
+    if (!uriString.regionMatches(true, 0, IMAGE_MIME_PREFIX, 0, IMAGE_MIME_PREFIX.length())) {
       throw new IOException("Unsupported data URI MIME type");
     }
-    int base64Start = uriString.indexOf(BASE64TOKEN);
-    if (base64Start < 0) {
+    int comma = uriString.indexOf(',');
+    int base64Start = comma + 1 - BASE64TOKEN.length();
+    if (comma < 0 || !uriString.regionMatches(true, base64Start, BASE64TOKEN, 0, BASE64TOKEN.length())) {
       throw new IOException("Unsupported data URI encoding");
     }
-    String base64Data = uriString.substring(base64Start + BASE64TOKEN.length());
+    String base64Data = uriString.substring(comma + 1);
     byte[] imageBytes;
     try {
       imageBytes = Base64.getDecoder().decode(base64Data);
     } catch (IllegalArgumentException iae) {
       throw new IOException("Invalid base64 data URI", iae);
     }
-    return ImageIO.read(new ByteArrayInputStream(imageBytes));
+    BufferedImage result = ImageIO.read(new ByteArrayInputStream(imageBytes));
+    if (result == null) {
+      throw new IOException("Could not decode image from data URI");
+    }
+    return result;
   }
 
 }

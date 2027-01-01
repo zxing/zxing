@@ -24,6 +24,8 @@ import org.junit.Test;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +49,34 @@ public final class MatrixToImageWriterTestCase extends Assert {
   @Test
   public void testAlpha() throws Exception {
     doTest(new MatrixToImageConfig(0x7F102030, 0x7F405060));
+  }
+
+  @Test
+  public void testAlphaOpaqueFormats() throws Exception {
+    BitMatrix matrix = new BitMatrix(2, 3);
+    matrix.set(0, 0);
+    matrix.set(1, 2);
+
+    MatrixToImageConfig semiTransparent = new MatrixToImageConfig(0x7F102030, 0x7F405060);
+    if (Arrays.asList(ImageIO.getWriterFormatNames()).contains("bmp")) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      MatrixToImageWriter.writeToStream(matrix, "bmp", out, semiTransparent);
+      BufferedImage read = ImageIO.read(new ByteArrayInputStream(out.toByteArray()));
+      assertEquals(0xFF889098, read.getRGB(0, 0));
+      assertEquals(0xFFA0A8B0, read.getRGB(1, 0));
+    }
+
+    MatrixToImageConfig transparentBg = new MatrixToImageConfig(MatrixToImageConfig.BLACK, 0x00000000);
+    if (Arrays.asList(ImageIO.getWriterFormatNames()).contains("jpg")) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      MatrixToImageWriter.writeToStream(matrix, "jpg", out, transparentBg);
+      BufferedImage read = ImageIO.read(new ByteArrayInputStream(out.toByteArray()));
+      assertEquals(2, read.getWidth());
+      assertEquals(3, read.getHeight());
+      // Black module stays dark and transparent background composites to light white (not inverted/black)
+      assertTrue((read.getRGB(0, 0) & 0xFF) < 64);
+      assertTrue((read.getRGB(1, 0) & 0xFF) > 192);
+    }
   }
 
   private static void doTest(MatrixToImageConfig config) throws IOException {

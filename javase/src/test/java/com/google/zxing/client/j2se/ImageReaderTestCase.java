@@ -39,9 +39,25 @@ public final class ImageReaderTestCase extends Assert {
     assertEquals(16, image.getHeight());
   }
 
+  @Test
+  public void testCaseInsensitiveDataURI() throws Exception {
+    String uri =
+        "DATA:IMAGE/GIF;BASE64,R0lGODlhEAAQAMQAAORHHOVSKudfOulrSOp3WOyDZu6QdvCchPGolfO0o/XBs/fNwfjZ0frl3/zy7////w" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH5BAkAABAALAAAAAAQABAAAAVVICSOZGlCQAosJ6" +
+        "mu7fiyZeKqNKToQGDsM8hBADgUXoGAiqhSvp5QAnQKGIgUhwFUYLCVDFCrKUE1lBavAViFIDlTImbKC5Gm2hB0SlBCBMQiB0UjIQA7";
+    BufferedImage image = ImageReader.readImage(new URI(uri));
+    assertEquals(16, image.getWidth());
+    assertEquals(16, image.getHeight());
+  }
+
   @Test(expected = IOException.class)
   public void testInvalidBase64DataURI() throws Exception {
     ImageReader.readImage(new URI("data:image/png;base64,@@@notbase64@@@"));
+  }
+
+  @Test(expected = IOException.class)
+  public void testInvalidImageBytesDataURI() throws Exception {
+    ImageReader.readImage(new URI("data:image/png;base64,bm90IGFuIGltYWdl"));
   }
 
 }

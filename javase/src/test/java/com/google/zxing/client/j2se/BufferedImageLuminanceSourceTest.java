@@ -16,6 +16,7 @@
 
 package com.google.zxing.client.j2se;
 
+import com.google.zxing.LuminanceSource;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -104,5 +105,40 @@ public final class BufferedImageLuminanceSourceTest extends Assert {
     assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 5, 4));
     assertThrows(IllegalArgumentException.class, () -> cropped.crop(0, 0, 4, 5));
     assertEquals(2, cropped.crop(1, 1, 2, 2).getWidth());
+  }
+
+  @Test
+  public void testAlphaCompositingOverWhite() {
+    BufferedImage image = new BufferedImage(4, 1, BufferedImage.TYPE_INT_ARGB);
+    image.setRGB(0, 0, 0x00000000); // fully transparent black -> white (255)
+    image.setRGB(1, 0, 0x01000000); // nearly transparent black -> nearly white (254)
+    image.setRGB(2, 0, 0x80000000); // ~50% transparent black -> mid gray (127)
+    image.setRGB(3, 0, 0xFF000000); // opaque black -> black (0)
+
+    BufferedImageLuminanceSource source = new BufferedImageLuminanceSource(image);
+    byte[] row = source.getRow(0, null);
+    assertEquals(255, row[0] & 0xFF);
+    assertEquals(254, row[1] & 0xFF);
+    assertEquals(127, row[2] & 0xFF);
+    assertEquals(0, row[3] & 0xFF);
+  }
+
+  @Test
+  public void testRotateCounterClockwise45Dimensions() {
+    LuminanceSource oneByOne = new BufferedImageLuminanceSource(
+        new BufferedImage(1, 1, BufferedImage.TYPE_BYTE_GRAY)).rotateCounterClockwise45();
+    assertEquals(1, oneByOne.getWidth());
+    assertEquals(1, oneByOne.getHeight());
+    assertEquals(1, oneByOne.getMatrix().length);
+
+    LuminanceSource oddSquare = new BufferedImageLuminanceSource(
+        new BufferedImage(5, 5, BufferedImage.TYPE_BYTE_GRAY)).rotateCounterClockwise45();
+    assertEquals(5, oddSquare.getWidth());
+    assertEquals(5, oddSquare.getHeight());
+
+    LuminanceSource evenSquare = new BufferedImageLuminanceSource(
+        new BufferedImage(10, 10, BufferedImage.TYPE_BYTE_GRAY)).rotateCounterClockwise45();
+    assertEquals(10, evenSquare.getWidth());
+    assertEquals(10, evenSquare.getHeight());
   }
 }
