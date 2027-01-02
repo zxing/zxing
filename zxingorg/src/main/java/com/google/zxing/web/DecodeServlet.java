@@ -876,7 +876,7 @@ public final class DecodeServlet extends HttpServlet {
         log.info("Stream exceeds maximum image size");
         return DecodeOutcome.error(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "badimage");
       }
-      // Many possible failures from JAI, so just catch anything as a failure
+      // Many possible failures from ImageIO, so just catch anything as a failure
       log.info(e.toString());
       return DecodeOutcome.error("badimage");
     }

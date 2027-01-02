@@ -29,7 +29,9 @@ import java.nio.file.Path;
 /**
  * Writes a {@link BitMatrix} to {@link BufferedImage},
  * file or stream. Provided here instead of core since it depends on
- * Java SE libraries.
+ * Java SE libraries. Supported image formats depend on the JVM's {@code javax.imageio}
+ * plugins (TIFF is built-in on Java 9+; on Java 8, add a third-party ImageIO plugin to
+ * the runtime classpath if TIFF output is needed).
  *
  * @author Sean Owen
  */

@@ -21,11 +21,14 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URL;
 import java.util.Base64;
 
 /**
- * Encapsulates reading URIs as images.
- * 
+ * Encapsulates reading URIs as images. Supported image formats depend on the JVM's
+ * {@code javax.imageio} plugins (TIFF is built-in on Java 9+; on Java 8, add a third-party
+ * ImageIO plugin to the runtime classpath if TIFF support is needed).
+ *
  * @author Sean Owen
  */
 public final class ImageReader {
@@ -40,11 +43,17 @@ public final class ImageReader {
     if ("data".equalsIgnoreCase(uri.getScheme())) {
       return readDataURIImage(uri);
     }
-    BufferedImage result;
+    URL url;
     try {
-      result = ImageIO.read(uri.toURL());
+      url = uri.toURL();
     } catch (IllegalArgumentException iae) {
       throw new IOException("Resource not found: " + uri, iae);
+    }
+    BufferedImage result;
+    try {
+      result = ImageIO.read(url);
+    } catch (RuntimeException re) {
+      throw new IOException("Could not load " + uri, re);
     }
     if (result == null) {
       throw new IOException("Could not load " + uri);
@@ -70,7 +79,12 @@ public final class ImageReader {
     } catch (IllegalArgumentException iae) {
       throw new IOException("Invalid base64 data URI", iae);
     }
-    BufferedImage result = ImageIO.read(new ByteArrayInputStream(imageBytes));
+    BufferedImage result;
+    try {
+      result = ImageIO.read(new ByteArrayInputStream(imageBytes));
+    } catch (RuntimeException re) {
+      throw new IOException("Could not decode image from data URI", re);
+    }
     if (result == null) {
       throw new IOException("Could not decode image from data URI");
     }

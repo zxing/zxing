@@ -19,9 +19,16 @@ package com.google.zxing.client.j2se;
 import org.junit.Assert;
 import org.junit.Test;
 
+import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.Iterator;
 
 /**
  * Tests {@link ImageReader}.
@@ -63,6 +70,62 @@ public final class ImageReaderTestCase extends Assert {
   @Test(expected = IOException.class)
   public void testMissingSemicolonBeforeBase64DataURI() throws Exception {
     ImageReader.readImage(new URI("data:image/x-base64,AAAA"));
+  }
+
+  @Test(expected = IOException.class)
+  public void testRelativeURI() throws Exception {
+    ImageReader.readImage(new URI("nonexistent.png"));
+  }
+
+  @Test
+  public void testMalformedTiffThrowsIOException() throws Exception {
+    // Minimal TIFF declaring 65536x65536 (exceeds Integer.MAX_VALUE pixels), which throws
+    // IllegalArgumentException in JDK 9-17 ImageReader.getDestination and IIOException in JDK 21+
+    ByteBuffer bb = ByteBuffer.allocate(8 + 2 + 7 * 12 + 4).order(ByteOrder.LITTLE_ENDIAN);
+    bb.put((byte) 'I').put((byte) 'I').putShort((short) 42).putInt(8);
+    bb.putShort((short) 7);
+    int[][] tags = {
+      {256, 4, 1, 65536},
+      {257, 4, 1, 65536},
+      {258, 3, 1, 8},
+      {259, 3, 1, 1},
+      {262, 3, 1, 1},
+      {273, 4, 1, 0},
+      {279, 4, 1, 1}
+    };
+    for (int[] tag : tags) {
+      bb.putShort((short) tag[0]).putShort((short) tag[1]).putInt(tag[2]).putInt(tag[3]);
+    }
+    bb.putInt(0);
+    byte[] tiffBytes = bb.array();
+
+    URI dataUri = new URI("data:image/tiff;base64," + Base64.getEncoder().encodeToString(tiffBytes));
+    assertThrows(IOException.class, () -> ImageReader.readImage(dataUri));
+
+    Path tempFile = Files.createTempFile("malformed", ".tiff");
+    try {
+      Files.write(tempFile, tiffBytes);
+      assertThrows(IOException.class, () -> ImageReader.readImage(tempFile.toUri()));
+    } finally {
+      Files.deleteIfExists(tempFile);
+    }
+  }
+
+  @Test
+  public void testMalformedRLE8BmpThrowsIOException() throws Exception {
+    // Verify jai-imageio-core is not hijacking BMP decoding ahead of the JDK reader
+    Iterator<javax.imageio.ImageReader> bmpReaders = ImageIO.getImageReadersByFormatName("bmp");
+    assertTrue(bmpReaders.hasNext());
+    assertFalse(bmpReaders.next().getClass().getName().startsWith("com.github.jaiimageio."));
+
+    // Minimal truncated 58-byte RLE8 BMP declaring a larger compressed payload than present
+    ByteBuffer bb = ByteBuffer.allocate(58).order(ByteOrder.LITTLE_ENDIAN);
+    bb.put((byte) 'B').put((byte) 'M');
+    bb.putInt(58).putInt(0).putInt(58);
+    bb.putInt(40).putInt(2).putInt(2).putShort((short) 1).putShort((short) 8);
+    bb.putInt(1).putInt(1024).putInt(0).putInt(0).putInt(1).putInt(0).putInt(0);
+    URI dataUri = new URI("data:image/bmp;base64," + Base64.getEncoder().encodeToString(bb.array()));
+    assertThrows(IOException.class, () -> ImageReader.readImage(dataUri));
   }
 
 }
