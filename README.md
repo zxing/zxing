@@ -41,6 +41,12 @@ library implemented in Java, with ports to other languages.
 | zxingorg            | The source behind `zxing.org`
 | zxing.appspot.com   | The source behind web-based barcode generator at `zxing.appspot.com`
 
+`javase` relies on the JVM's built-in `javax.imageio` plugins for reading and
+writing images (PNG, JPEG, GIF, BMP, WBMP, and TIFF on Java 9+). On Java 8,
+the JDK does not include a built-in TIFF plugin; applications running on
+Java 8 that need TIFF (or additional image formats) can add a third-party
+ImageIO plugin such as TwelveMonkeys `imageio-tiff` to the runtime classpath.
+
 ### Available in previous releases
 
 | Module | Description

@@ -17,9 +17,7 @@
 package com.google.zxing.client.j2se;
 
 import com.google.zxing.common.BitMatrix;
-import org.hamcrest.CoreMatchers;
 import org.junit.Assert;
-import org.junit.Assume;
 import org.junit.Test;
 
 import javax.imageio.ImageIO;
@@ -80,13 +78,13 @@ public final class MatrixToImageWriterTestCase extends Assert {
   }
 
   private static void doTest(MatrixToImageConfig config) throws IOException {
-    doTestFormat("tiff", config);
     doTestFormat("png", config);
+    if (Arrays.asList(ImageIO.getWriterFormatNames()).contains("tiff")) {
+      doTestFormat("tiff", config);
+    }
   }
 
   private static void doTestFormat(String format, MatrixToImageConfig config) throws IOException {
-    Assume.assumeThat(Arrays.asList(ImageIO.getWriterFormatNames()), CoreMatchers.hasItem(format));
-
     int width = 2;
     int height = 3;
     BitMatrix matrix = new BitMatrix(width, height);
